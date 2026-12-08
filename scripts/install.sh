@@ -12,7 +12,9 @@
 set -euo pipefail
 
 REPO="tlqqqqqi/overhead"
-RELEASE_API="${OVERHEAD_RELEASE_API:-https://api.github.com/repos/$REPO/releases/latest}"
+# The latest release's files by their fixed names. No GitHub API: its rate limit for anonymous
+# calls (60 an hour per IP) refuses people behind a shared IP or VPN.
+RELEASE_BASE="${OVERHEAD_RELEASE_BASE:-https://github.com/$REPO/releases/latest/download}"
 BREW_DIRS="${OVERHEAD_BREW_DIRS:-/opt/homebrew/bin /usr/local/bin}"
 
 ROOT="${OVERHEAD_INSTALL_ROOT:-}"
@@ -130,11 +132,6 @@ function entries(agent) {
 }
 function run(argv) {
     var op = argv[0];
-    if (op === 'asset') {
-        var assets = JSON.parse(read(argv[1])).assets || [];
-        var found = assets.filter(function (a) { return a.name === argv[2]; })[0];
-        return found ? found.browser_download_url : '';
-    }
     if (op === 'tools') {
         // One line per tool: name|url|sha256|file inside the zip (empty: not a zip)|signing team
         return JSON.parse(read(argv[1])).tools.map(function (t) {
@@ -237,15 +234,8 @@ install_app() {
         cp "$OVERHEAD_DMG" "$dmg"
     else
         step "Downloading Overhead" "The latest release from https://github.com/$REPO/releases/latest."
-        fetch "$RELEASE_API" "$WORK/release.json" || die "Could not read the latest release from GitHub."
-        local url sums
-        url=$(jxa asset "$WORK/release.json" Overhead.dmg)
-        [ -n "$url" ] || die "The latest release has no Overhead.dmg."
-        fetch "$url" "$dmg" || die "Could not download $url."
-        sums=$(jxa asset "$WORK/release.json" SHA256SUMS)
-        [ -n "$sums" ] || sums=$(jxa asset "$WORK/release.json" Overhead.dmg.sha256)
-        if [ -n "$sums" ]; then
-            fetch "$sums" "$WORK/dmg.sums" || die "Could not download the checksum file."
+        fetch "$RELEASE_BASE/Overhead.dmg" "$dmg" || die "Could not download $RELEASE_BASE/Overhead.dmg."
+        if fetch "$RELEASE_BASE/SHA256SUMS" "$WORK/dmg.sums"; then
             sha256_check "$dmg" "$(checksum_from "$WORK/dmg.sums" Overhead.dmg)"
         else
             say "This release publishes no checksum file; the download was checked by HTTPS only."

@@ -58,16 +58,11 @@ make_dmg() { # make_dmg <version>
     echo "$1" >"$src/Overhead.app/Contents/Resources/version"
     hdiutil create -quiet -ov -fs APFS -volname Overhead -srcfolder "$src" -format UDZO "$T/srv/Overhead-$1.dmg"
 }
-release() { # release <dmg> <sha written into SHA256SUMS>
+release() { # release <dmg> <sha written into SHA256SUMS>: the files a release's latest/download serves
     cp "$1" "$T/srv/Overhead.dmg"
     printf '%s  Overhead.dmg\n' "$2" >"$T/srv/SHA256SUMS"
-    cat >"$T/srv/release.json" <<EOF
-{ "tag_name": "v1", "assets": [
-  { "name": "Overhead.dmg", "browser_download_url": "file://$T/srv/Overhead.dmg" },
-  { "name": "SHA256SUMS", "browser_download_url": "file://$T/srv/SHA256SUMS" } ] }
-EOF
 }
-export OVERHEAD_RELEASE_API="file://$T/srv/release.json"
+export OVERHEAD_RELEASE_BASE="file://$T/srv"
 make_dmg 1
 make_dmg 2
 
@@ -103,6 +98,8 @@ check "the file mode stays 600" test "$(stat -f %Lp "$HOME/.claude/settings.json
 check "a backup was made" test "$(find "$HOME/.claude" -name 'settings.json.overhead-backup-*' | wc -l | tr -d ' ')" = 1
 check "nothing was launched or opened in a trial" grep -q 'Trial install' "$T/out"
 
+check "no GitHub API call (its rate limit refuses shared IPs)" bash -c "! grep -q 'api.github.com' '$INSTALL'"
+
 echo "# merging again adds nothing"
 sleep 1 # backups are named by the second
 check "second run succeeds" run --yes --no-tools --agents
@@ -124,7 +121,7 @@ check "it said it asked Overhead to quit" grep -q 'asking it to quit' "$T/out"
 
 echo "# a local disk image"
 check "OVERHEAD_DMG installs without a download" bash -c "OVERHEAD_DMG='$T/srv/Overhead-1.dmg' \
-    OVERHEAD_RELEASE_API='file://$T/missing.json' bash '$INSTALL' --yes --no-tools --no-agents >'$T/out' 2>&1"
+    OVERHEAD_RELEASE_BASE='file://$T/missing' bash '$INSTALL' --yes --no-tools --no-agents >'$T/out' 2>&1"
 check "the local version is installed" test "$(cat "$APP/Contents/Resources/version")" = 1
 
 echo "# checksum mismatches abort"
