@@ -22,7 +22,7 @@
 </div>
 
 <p align="center">
-  <img src="media/overhead.webp" alt="Overhead opening from the notch" width="860">
+  <img src="media/overhead.webp" alt="A tour of Overhead: agents, pocket, system, connection, downloads, Home, convert and customization" width="860">
 </p>
 
 Overhead turns the notch into a small, quiet control surface. At rest it hugs the camera; live
