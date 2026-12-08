@@ -1,0 +1,906 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Overhead - your notch, awake</title>
+<link rel="icon" href="img/icon.png">
+<link rel="preload" as="image" href="img/landing-home-0-idle.png">
+<link rel="preload" as="image" href="img/landing-agents-1-peek.png">
+<link rel="preload" as="image" href="img/landing-agents-1-approval.png">
+<style>
+:root {
+  --ink: #1d1d1f; --ink2: #56565c; --bg: #f5f5f7; --line: rgba(0,0,0,.07);
+  --indigo: #2a1a6e; --violet: #5b3df5; --magenta: #b44bd6; --ember: #ff8a2a;
+  --soft: cubic-bezier(.2,.8,.2,1);
+  --sf: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Helvetica Neue", sans-serif;
+  --grad: linear-gradient(95deg, var(--indigo), var(--violet) 40%, var(--magenta) 68%, var(--ember));
+}
+* { box-sizing: border-box; margin: 0; }
+/* No smooth scrolling: a jump from the nav must not play the story on its way down. */
+html { scroll-behavior: auto; }
+body { font-family: var(--sf); background: var(--bg); color: var(--ink); -webkit-font-smoothing: antialiased; }
+img, video { display: block; max-width: 100%; }
+a { color: inherit; text-decoration: none; }
+p { text-wrap: pretty; }
+h1, h2, h3 { text-wrap: balance; }
+
+/* nav */
+nav { position: fixed; inset: 14px 0 auto; z-index: 50; display: flex; justify-content: center; pointer-events: none; }
+nav .bar { pointer-events: auto; display: flex; align-items: center; gap: 26px; padding: 7px 7px 7px 9px; border-radius: 999px;
+  background: rgba(255,255,255,.66); backdrop-filter: blur(24px) saturate(1.8); -webkit-backdrop-filter: blur(24px) saturate(1.8);
+  border: .5px solid var(--line); box-shadow: 0 10px 30px -12px rgba(0,0,0,.18), inset 0 1px 0 rgba(255,255,255,.8); font-size: 13px; }
+nav .mark { display: flex; align-items: center; gap: 9px; font-weight: 600; letter-spacing: -.01em; }
+nav .mark img { width: 26px; height: 26px; border-radius: 7px; box-shadow: 0 2px 6px rgba(0,0,0,.22); }
+nav .links { display: flex; gap: 20px; color: var(--ink2); }
+nav .links a:hover { color: var(--ink); }
+nav .dl { background: var(--ink); color: #fff; padding: 8px 15px; border-radius: 999px; font-weight: 500; }
+
+/* hero: the words, then the top of a MacBook whose notch you can use */
+.hero { position: relative; overflow: hidden; padding: 108px 24px 0; text-align: center;
+  background: linear-gradient(180deg, var(--bg) 0 34%, #efeaff 66%, #f7ece4); }
+.hero .inner { position: relative; max-width: 900px; margin: 0 auto; }
+h1 { font-size: clamp(42px, 5.7vw, 84px); line-height: .98; letter-spacing: -.05em; font-weight: 750; }
+h1 em { font-style: normal; background: var(--grad); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.lede { font-size: clamp(17px, 1.5vw, 21px); line-height: 1.45; color: var(--ink2); margin: 18px auto 0; max-width: 600px; text-wrap: balance; }
+.ctas { display: flex; gap: 12px; justify-content: center; margin-top: 26px; flex-wrap: wrap; }
+.btn { padding: 13px 22px; border-radius: 999px; font-size: 15px; font-weight: 500; transition: transform .3s var(--soft); }
+.btn:hover { transform: scale(1.03); }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.ghost { border: 1px solid rgba(0,0,0,.18); }
+.hero .inner > * { animation: rise .9s var(--soft) both; }
+.hero .inner > :nth-child(2) { animation-delay: .08s; } .hero .inner > :nth-child(3) { animation-delay: .16s; }
+@keyframes rise { from { opacity: 0; transform: translateY(24px); filter: blur(10px); } }
+.peekmac { position: relative; width: min(1180px, 96vw); margin: 24px auto 0; animation: up 1.1s .3s var(--soft) both; }
+@keyframes up { from { opacity: 0; transform: translateY(80px); } }
+/* the lid and the screen round at the top like the real Mac; clip-path clips the menu bar's glass too */
+.peekmac .lid { position: relative; aspect-ratio: 1470 / 470; padding: 1.15% 1.15% 0; border-radius: 3.1% 3.1% 0 0 / 10.4% 10.4% 0 0; background: #0b0b0d;
+  box-shadow: 0 0 0 1px #2c2c30; clip-path: inset(0 round 36px 36px 0 0); }
+.peekmac .screen { height: 100%; clip-path: inset(0 round 22px 22px 0 0); }
+.peekmac::after { content: ""; position: absolute; inset: auto 0 0; height: 12%; background: linear-gradient(transparent, #f7ece4); pointer-events: none; }
+.tryhint { font-size: 13px; color: var(--ink2); margin-top: 18px; }
+
+/* one MacBook model for the hero and the story: a 1470 pt screen; inside it 1 cqw = 14.7 pt */
+.screen { position: relative; width: 100%; overflow: hidden; container-type: inline-size; background: #222; }
+.cam { position: absolute; inset: 0; transform-origin: 50% 0; }
+.wall { position: absolute; inset: -4%; background: url(img/wallpaper.jpg) center / cover; transition: transform 1.6s var(--soft); }
+.peekmac .wall { inset: 0; background-position: center 30%; }
+.menubar { position: absolute; inset: 0 0 auto; height: calc(100cqw * 32 / 1470); display: flex; justify-content: space-between; align-items: center; padding: 0 1.4cqw;
+  font-size: calc(100cqw * 13 / 1470); color: rgba(255,255,255,.96); background: rgba(255,255,255,.14); z-index: 1; }
+.menubar span { display: flex; gap: 1.4cqw; align-items: center; } .menubar b { font-weight: 700; }
+
+/* the notch: one black shape that grows, with the app's concave top ears; content is clipped to it */
+.notch { --ear: calc(100cqw * 14 / 1470); position: absolute; top: 0; left: 50%; transform: translateX(-50%); z-index: 3; background: #000;
+  width: calc(100cqw * 185 / 1470); height: calc(100cqw * 32 / 1470); border-radius: 0 0 calc(100cqw * 11 / 1470) calc(100cqw * 11 / 1470); }
+.notch::before, .notch::after { content: ""; position: absolute; top: 0; width: var(--ear); height: var(--ear); }
+.notch::before { left: calc(-1 * var(--ear)); background: radial-gradient(circle at 0 100%, transparent calc(var(--ear) - .5px), #000 var(--ear)); }
+.notch::after { right: calc(-1 * var(--ear)); background: radial-gradient(circle at 100% 100%, transparent calc(var(--ear) - .5px), #000 var(--ear)); }
+.notch.open { box-shadow: 0 calc(100cqw * 12 / 1470) calc(100cqw * 30 / 1470) rgba(0,0,0,.5); }
+.notch .clip { position: absolute; inset: 0; overflow: hidden; border-radius: inherit; }
+.notch .view { position: absolute; left: 50%; top: calc(100cqw * 24 / 1470); opacity: 0; transform: translateX(-50%) scale(.96); filter: blur(8px); pointer-events: none; }
+.notch .view img { width: 100%; }
+.notch .view.peek { top: 0; }
+.notch .view.strip { top: calc(100cqw * -8 / 1470); }
+.notch .msg { position: absolute; inset: auto 0 0; height: calc(100cqw * 28 / 1470); display: flex; align-items: center; justify-content: center; gap: calc(100cqw * 7 / 1470);
+  color: rgba(255,255,255,.86); font: 600 calc(100cqw * 13 / 1470) var(--sf); white-space: nowrap; }
+.notch .msg svg { width: calc(100cqw * 15 / 1470); height: calc(100cqw * 15 / 1470); color: #a995ff; }
+.hit { position: absolute; top: 0; left: 50%; transform: translateX(-50%); z-index: 4; width: calc(100cqw * 300 / 1470); height: calc(100cqw * 44 / 1470); cursor: pointer;
+  border-radius: 0 0 calc(100cqw * 16 / 1470) calc(100cqw * 16 / 1470); outline: none; }
+.hit:focus-visible { box-shadow: 0 0 0 3px #fff, 0 0 0 6px var(--violet); }
+
+/* the section pill under the open panel: glass, a sliding lens */
+.pill { position: absolute; left: 50%; z-index: 5; opacity: 0; display: flex; align-items: center; padding: calc(100cqw * 3 / 1470);
+  border-radius: 999px; background: rgba(255,255,255,.18); backdrop-filter: blur(18px) saturate(1.8); -webkit-backdrop-filter: blur(18px) saturate(1.8);
+  border: .5px solid rgba(255,255,255,.5); box-shadow: 0 8px 24px -8px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.6);
+  transform: translateX(-50%) scale(.96); filter: blur(8px); pointer-events: none; }
+.pill.on { pointer-events: auto; }
+.pill .lens { position: absolute; top: calc(100cqw * 3 / 1470); bottom: calc(100cqw * 3 / 1470); border-radius: 999px; background: rgba(255,255,255,.55);
+  box-shadow: 0 2px 8px rgba(0,0,0,.12), inset 0 1px 0 rgba(255,255,255,.7); }
+.pill .it { position: relative; height: calc(100cqw * 30 / 1470); min-width: calc(100cqw * 36 / 1470); display: flex; align-items: center; justify-content: center;
+  gap: calc(100cqw * 6 / 1470); padding: 0 calc(100cqw * 10.5 / 1470); color: rgba(255,255,255,.92); font: 600 calc(100cqw * 12 / 1470) var(--sf);
+  border: 0; background: none; cursor: pointer; }
+.pill .it svg { width: calc(100cqw * 15 / 1470); height: calc(100cqw * 15 / 1470); flex: none; filter: drop-shadow(0 1px 1px rgba(0,0,0,.25)); }
+.pill .it span { display: none; }
+.pill .it.sel { color: var(--indigo); } .pill .it.sel span { display: inline; }
+.pill .it.sel svg { color: var(--violet); filter: none; }
+.pill .it:focus-visible { outline: 2px solid #fff; outline-offset: -2px; border-radius: 999px; }
+
+/* cursor and clicks */
+.cursor { position: absolute; z-index: 9; width: calc(100cqw * 22 / 1470); left: 70%; top: 80%; pointer-events: none; transform-origin: 9% 7%;
+  transition: left .9s cubic-bezier(.45,.05,.25,1), top .9s cubic-bezier(.45,.05,.25,1), transform .12s; filter: drop-shadow(0 2px 3px rgba(0,0,0,.35)); }
+.cursor.down { transform: scale(.86); }
+.ripple { position: absolute; z-index: 8; width: calc(100cqw * 30 / 1470); aspect-ratio: 1; border-radius: 50%; margin: calc(100cqw * -15 / 1470) 0 0 calc(100cqw * -15 / 1470);
+  border: 2px solid rgba(255,255,255,.9); background: rgba(255,255,255,.25); pointer-events: none; animation: ripple .55s var(--soft) forwards; }
+@keyframes ripple { from { transform: scale(.2); opacity: 1; } to { transform: scale(1.2); opacity: 0; } }
+.dragfile { position: absolute; z-index: 8; width: calc(100cqw * 44 / 1470); pointer-events: none; opacity: 0; transition: left .9s cubic-bezier(.45,.05,.25,1), top .9s cubic-bezier(.45,.05,.25,1), opacity .3s, transform .3s var(--soft); }
+.dragfile.on { opacity: .92; }
+.dragfile.drop { opacity: 0; transform: scale(.4); }
+.dragfile svg { width: 100%; filter: drop-shadow(0 6px 10px rgba(0,0,0,.3)); }
+
+/* the story: one Mac, pinned, through a day */
+.story { position: relative; }
+.stage { position: sticky; top: 0; height: 100vh; display: grid; grid-template-columns: minmax(300px, 32%) 1fr; align-items: center; gap: 4vw; padding: 80px 5vw 40px 6vw; overflow: hidden; }
+.copy { position: relative; height: 64vh; container-type: inline-size; }
+.step-text { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: center; opacity: 0; transform: translateY(30px); filter: blur(12px);
+  transition: opacity .45s var(--soft), transform .6s var(--soft), filter .45s var(--soft); pointer-events: none; }
+.step-text.on { opacity: 1; transform: none; filter: none; pointer-events: auto; }
+.step-text.past { transform: translateY(-30px); }
+.time { font: 600 13px var(--sf); color: var(--violet); letter-spacing: .02em; font-variant-numeric: tabular-nums; margin-bottom: 4px; }
+.giant { line-height: .84; font-weight: 800; letter-spacing: -.07em; margin: 0 0 26px -.05em; padding-bottom: .06em;
+  background: linear-gradient(100deg, var(--ink) 0 50%, var(--indigo) 64%, var(--violet) 79%, var(--ember)); -webkit-background-clip: text; background-clip: text; color: transparent; white-space: nowrap; }
+.step-text h2 { font-size: clamp(22px, 2vw, 30px); letter-spacing: -.025em; line-height: 1.12; }
+.step-text p { font-size: 17px; line-height: 1.5; color: var(--ink2); margin-top: 12px; max-width: 420px; }
+.rail { position: absolute; left: 2.2vw; top: 50%; transform: translateY(-50%); display: grid; gap: 8px; }
+.rail b { width: 4px; height: 20px; border-radius: 4px; background: rgba(0,0,0,.12); transition: background .4s, height .4s var(--soft); }
+.rail b.on { height: 38px; background: linear-gradient(var(--violet), var(--ember)); }
+.skip { position: absolute; left: 6vw; bottom: 30px; font-size: 13px; color: var(--ink2); display: flex; gap: 6px; align-items: center; padding: 8px 2px; }
+.skip:hover { color: var(--ink); }
+.mac { position: relative; width: 100%; max-width: 1060px; justify-self: center; }
+.mac .lid { position: relative; aspect-ratio: 1470 / 956; border-radius: 3.2% / 4.9%; background: #0b0b0d; padding: 1.15%; box-shadow: 0 0 0 1px #2c2c30, 0 50px 90px -40px rgba(0,0,0,.42); }
+.mac .screen { height: 100%; clip-path: inset(0 round 1.9% / 2.9%); }
+.base { height: 14px; margin: 0 -6.5%; border-radius: 0 0 14px 14px / 0 0 12px 12px; background: linear-gradient(#e9eaed, #b9bbc0 60%, #96989d); position: relative; box-shadow: 0 30px 40px -20px rgba(0,0,0,.4); }
+.base::before { content: ""; position: absolute; left: 50%; top: 0; width: 13%; height: 6px; transform: translateX(-50%); border-radius: 0 0 8px 8px; background: #a5a7ac; }
+
+/* small screens: the day as a row of cards to swipe */
+.swipe { display: none; }
+.swipe .note { margin: 0 24px 18px; padding: 12px 16px; border-radius: 14px; background: #fff; font-size: 14px; line-height: 1.4; color: var(--ink2); box-shadow: 0 0 0 1px var(--line); }
+.swipe .row { display: flex; gap: 14px; overflow-x: auto; scroll-snap-type: x mandatory; padding: 4px 24px 24px; scrollbar-width: none; }
+.swipe .row::-webkit-scrollbar { display: none; }
+.swipe .card { flex: none; width: 84vw; scroll-snap-align: center; background: #fff; border-radius: 24px; padding: 18px 18px 20px; box-shadow: 0 18px 40px -28px rgba(0,0,0,.3), 0 0 0 1px var(--line); }
+.swipe .card .shot { background: #000; border-radius: 0 0 18px 18px; padding: 8px 6px 6px; min-height: 60px; display: grid; place-items: center; }
+.swipe .card .shot.none { position: relative; background: url(img/wallpaper.jpg) center 30% / cover; border-radius: 18px; min-height: 120px; }
+.swipe .card .shot.none::before { content: ""; position: absolute; top: 0; left: 50%; width: 30%; height: 16px; transform: translateX(-50%); background: #000; border-radius: 0 0 8px 8px; }
+.swipe .card .time { margin-top: 14px; }
+.swipe .card h3 { font-size: 21px; letter-spacing: -.02em; line-height: 1.15; }
+.swipe .card p { font-size: 15px; line-height: 1.45; color: var(--ink2); margin-top: 6px; }
+
+/* features: one row per feature, each shown by a short looping video */
+.features { padding: 120px 6vw 40px; }
+.features .head { text-align: center; max-width: 780px; margin: 0 auto 70px; }
+.features .head h2 { font-size: clamp(40px, 5vw, 76px); letter-spacing: -.05em; line-height: 1; }
+.features .head h2 em { font-style: normal; background: var(--grad); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.features .head p { color: var(--ink2); font-size: 18px; line-height: 1.45; margin-top: 16px; text-wrap: balance; }
+.feat { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(280px, 1fr); gap: 5vw; align-items: center; max-width: 1280px; margin: 0 auto 110px; }
+.feat.flip { grid-template-columns: minmax(280px, 1fr) minmax(0, 1.5fr); }
+.feat.flip .clip { order: 2; }
+.feat .clip { border-radius: 22px; overflow: hidden; background: #111; aspect-ratio: 16 / 9; box-shadow: 0 40px 80px -46px rgba(0,0,0,.45), 0 0 0 1px rgba(0,0,0,.06); }
+.feat .clip video { width: 100%; height: 100%; object-fit: cover; }
+/* Home is one wide row: its clip is cut to the row and its pill, not 16:9 */
+.feat .clip.wide { aspect-ratio: 1600 / 560; }
+.feat h3 { font-size: clamp(30px, 3.2vw, 46px); letter-spacing: -.04em; line-height: 1.02; }
+.feat p { font-size: 17px; line-height: 1.5; color: var(--ink2); margin-top: 14px; max-width: 440px; }
+.feat .kind { font: 600 13px var(--sf); color: var(--violet); letter-spacing: .01em; margin-bottom: 12px; display: flex; align-items: center; gap: 10px; }
+.only { font-size: 12.5px; font-weight: 600; padding: 3px 10px; border-radius: 999px; color: var(--indigo); background: #e9e4ff; letter-spacing: 0; }
+.sources { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 16px; max-width: 460px; }
+.sources span { font-size: 13px; padding: 5px 10px; border-radius: 999px; background: #fff; color: #3a3550; box-shadow: 0 0 0 1px var(--line); }
+.more { max-width: 1280px; margin: 30px auto 0; padding-top: 60px; border-top: 1px solid var(--line); }
+.more h3 { font-size: clamp(40px, 5vw, 72px); letter-spacing: -.05em; line-height: 1; }
+.more .moreline { font-size: 18px; color: var(--ink2); margin-top: 12px; }
+.more ul { list-style: none; padding: 0; margin-top: 30px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 26px 40px; }
+.more li { position: relative; padding-left: 34px; }
+.more li i { position: absolute; left: 0; top: 0; width: 22px; height: 22px; color: var(--violet); }
+.more li b { display: block; font-size: 17px; letter-spacing: -.01em; }
+.more li span { display: block; font-size: 15px; line-height: 1.45; color: var(--ink2); margin-top: 4px; }
+
+
+/* the Terminal one-liner, once, small, under the hero's Download */
+.oneliner { display: inline-flex; align-items: center; gap: 10px; max-width: 100%; margin: 16px auto 0; padding: 4px 4px 4px 12px; border-radius: 11px;
+  background: rgba(255,255,255,.7); box-shadow: 0 0 0 1px var(--line); font-size: 12.5px; color: var(--ink2); }
+.oneliner span { flex: none; }
+.oneliner code { font: 12.5px ui-monospace, "SF Mono", Menlo, monospace; color: var(--ink); white-space: nowrap; overflow-x: auto; scrollbar-width: none; }
+.copybtn { flex: none; border: 0; border-radius: 8px; padding: 5px 10px; background: var(--ink); color: #fff; font: 600 12px var(--sf); cursor: pointer; min-width: 58px; }
+.copybtn:hover { background: #3a3a3f; }
+.copybtn.done { background: #23744a; }
+.onmac { display: none; margin-top: 18px; font-size: 15px; color: var(--ink2); }
+
+/* the moving row of features, on arrival; it pauses under the pointer */
+.marquee { position: relative; margin: 26px auto 0; max-width: 1180px; overflow: hidden; animation: rise .9s .24s var(--soft) both;
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 9%, #000 91%, transparent); mask-image: linear-gradient(90deg, transparent, #000 9%, #000 91%, transparent); }
+.marquee .track { display: flex; width: max-content; gap: 10px; padding: 4px 0; list-style: none; animation: slide 60s linear infinite; }
+.marquee:hover .track, .marquee:focus-within .track { animation-play-state: paused; }
+@keyframes slide { to { transform: translateX(-50%); } }
+.marquee li { flex: none; display: flex; align-items: center; gap: 8px; padding: 8px 14px 8px 11px; border-radius: 999px; background: rgba(255,255,255,.78);
+  box-shadow: 0 0 0 1px var(--line); font-size: 14px; font-weight: 500; color: var(--ink); white-space: nowrap; }
+.marquee li i { width: 18px; height: 18px; flex: none; color: var(--violet); }
+/* our own line icons: 24 pt grid, 1.75 stroke, round caps */
+i[data-icon] svg { display: block; width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+
+/* the browser the hero's first move happens over */
+.browser { position: absolute; left: 50%; top: calc(100cqw * 62 / 1470); width: calc(100cqw * 1080 / 1470); height: calc(100cqw * 560 / 1470); transform: translateX(-50%);
+  border-radius: calc(100cqw * 12 / 1470); overflow: hidden; background: #fff; box-shadow: 0 calc(100cqw * 20 / 1470) calc(100cqw * 60 / 1470) rgba(0,0,0,.35), 0 0 0 .5px rgba(0,0,0,.3); }
+.browser .bar { height: calc(100cqw * 46 / 1470); display: flex; align-items: center; gap: calc(100cqw * 8 / 1470); padding: 0 calc(100cqw * 16 / 1470); background: #f2f1f4; border-bottom: .5px solid #d9d8de; }
+.browser .bar i { width: calc(100cqw * 12 / 1470); height: calc(100cqw * 12 / 1470); border-radius: 50%; background: #ff5f57; }
+.browser .bar i:nth-child(2) { background: #febc2e; } .browser .bar i:nth-child(3) { background: #28c840; }
+.browser .url { margin: 0 auto; width: 46%; padding: calc(100cqw * 6 / 1470) 0; border-radius: calc(100cqw * 8 / 1470); background: #e4e3e8; text-align: center;
+  font: 500 calc(100cqw * 12.5 / 1470) var(--sf); color: #55545c; }
+.browser .page { position: absolute; inset: calc(100cqw * 46 / 1470) 0 0; overflow: hidden; }
+.browser .scroll { padding: calc(100cqw * 40 / 1470) calc(100cqw * 230 / 1470); }
+.browser .kick { font: 600 calc(100cqw * 12 / 1470) var(--sf); color: #b4552a; letter-spacing: .06em; text-transform: uppercase; }
+.browser .title { font: 700 calc(100cqw * 34 / 1470) / 1.1 Georgia, "New York", serif; color: #1d1d1f; margin-top: calc(100cqw * 8 / 1470); letter-spacing: -.01em; }
+.browser .by { font: calc(100cqw * 13 / 1470) var(--sf); color: #6e6e73; margin-top: calc(100cqw * 8 / 1470); }
+.browser .ph { height: calc(100cqw * 230 / 1470); margin: calc(100cqw * 22 / 1470) 0; border-radius: calc(100cqw * 8 / 1470); background: linear-gradient(160deg, #e9d6c2, #b98b6e 55%, #6d4f46); }
+.browser .ph.two { background: linear-gradient(200deg, #c9d6e4, #7f93a8 60%, #48566a); }
+.browser b { display: block; height: calc(100cqw * 10 / 1470); margin-top: calc(100cqw * 12 / 1470); border-radius: 4px; background: #e6e5ea; }
+.browser b.s { width: 62%; margin-bottom: calc(100cqw * 24 / 1470); }
+#heroCursor { opacity: 0; transition: left .9s cubic-bezier(.45,.05,.25,1), top .9s cubic-bezier(.45,.05,.25,1), transform .12s, opacity .4s; }
+#heroCursor.on { opacity: 1; }
+
+/* a second Download after the first three features */
+.afterday { padding: 40px 6vw 0; }
+.midcta { max-width: 1280px; margin: 0 auto; padding: 34px 0; display: flex; align-items: center; justify-content: center; gap: 22px; flex-wrap: wrap;
+  border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.midcta p { font-size: 19px; font-weight: 600; letter-spacing: -.015em; }
+
+/* nav jumps: the page veils for 150 ms, jumps, and shows again in 200 ms */
+.veil { position: fixed; inset: 0; z-index: 40; background: var(--bg); opacity: 0; pointer-events: none; transition: opacity .15s ease-out; }
+.veil.on { opacity: 1; }
+.veil.off { transition: opacity .2s ease-in; }
+
+/* finale */
+.finale { padding: 150px 7vw 140px; text-align: center; }
+.finale img { width: 96px; height: 96px; border-radius: 22px; margin: 0 auto 26px; box-shadow: 0 30px 60px -24px rgba(0,0,0,.45); }
+.finale h2 { font-size: clamp(40px, 5vw, 72px); letter-spacing: -.045em; line-height: 1.02; }
+.finale p { color: var(--ink2); font-size: 19px; margin-top: 14px; }
+.finale .oneliner { margin-top: 16px; }
+footer { padding: 30px 7vw 50px; display: flex; justify-content: space-between; gap: 20px; font-size: 13px; color: var(--ink2); border-top: 1px solid var(--line); }
+.reveal { opacity: 0; transform: translateY(30px); filter: blur(10px); transition: opacity .7s var(--soft), transform .8s var(--soft), filter .7s var(--soft); }
+.reveal.in { opacity: 1; transform: none; filter: none; }
+
+@media (max-width: 1000px) {
+  .feat, .feat.flip { grid-template-columns: 1fr; gap: 26px; margin-bottom: 80px; }
+  .feat.flip .clip { order: 0; }
+  .more ul { grid-template-columns: 1fr 1fr; }
+}
+@media (max-width: 900px) {
+  .story { display: none; }
+  .swipe { display: block; padding-top: 70px; }
+  nav .links { display: none; }
+  .features { padding-top: 90px; }
+  .tryhint { display: none; }
+}
+@media (max-width: 600px) { .more ul { grid-template-columns: 1fr; } footer { flex-direction: column; } }
+@media (hover: none) {
+  /* a still of the product: the notch open on Home over the browser, nothing to touch */
+  .tryhint, .story, .swipe, .afterday, .peekmac .hit, #heroCursor { display: none; }
+  .peekmac { pointer-events: none; width: 100%; }
+  .onmac { display: block; }
+  .hero { background: linear-gradient(180deg, var(--bg) 0 30%, #efeaff 62%, var(--bg)); }
+  .peekmac::after { background: linear-gradient(transparent, var(--bg)); }
+  .features { padding-top: 64px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  * { transition-duration: .01s !important; animation: none !important; }
+  .marquee { -webkit-mask-image: none; mask-image: none; }
+  .marquee .track { flex-wrap: wrap; justify-content: center; width: auto; }
+  .marquee .track > li[aria-hidden] { display: none; }
+}
+</style>
+</head>
+<body>
+
+<div class="veil" id="veil" aria-hidden="true"></div>
+<nav><div class="bar">
+  <a class="mark" href="#top"><img src="img/icon.png" alt="">Overhead</a>
+  <span class="links"><a href="#story">A day</a><a href="#features">Features</a></span>
+  <a class="dl" href="https://github.com/tlqqqqqi/overhead/releases/latest/download/Overhead.dmg">Download</a>
+</div></nav>
+
+<header class="hero" id="top">
+  <div class="inner">
+    <h1>Everything you glance at, <em>right overhead.</em></h1>
+    <p class="lede">Overhead turns the MacBook notch into a live panel. Hover it, and your day springs out from under the camera.</p>
+    <div class="ctas"><a class="btn primary" href="https://github.com/tlqqqqqi/overhead/releases/latest/download/Overhead.dmg">Download for Mac</a><a class="btn ghost" href="https://github.com/tlqqqqqi/overhead">GitHub</a></div>
+    <div class="oneliner"><span>or in Terminal</span><code>curl -fsSL https://overhead.artsch.dev/install.sh | bash</code><button type="button" class="copybtn" aria-label="Copy the install command">Copy</button></div>
+    <p class="onmac">Open this page on your Mac to try it.</p>
+  </div>
+  <div class="marquee" aria-label="What Overhead does">
+    <ul class="track" id="marquee"></ul>
+  </div>
+  <div class="peekmac">
+    <div class="lid"><div class="screen" id="heroScreen">
+      <div class="wall"></div>
+      <div class="menubar" aria-hidden="true"><span><b>Safari</b>File Edit View History Bookmarks Window Help</span><span>Tue 8 Dec 8:58</span></div>
+      <div class="browser" id="browser" aria-hidden="true">
+        <div class="bar"><i></i><i></i><i></i><span class="url">field-notes.example/slow-mornings</span></div>
+        <div class="page"><div class="scroll" id="browserScroll">
+          <p class="kick">Field notes</p><div class="title">Slow mornings in the old town</div><p class="by">A six-minute read</p>
+          <div class="ph"></div><b></b><b></b><b class="s"></b><b></b><b></b><b class="s"></b><div class="ph two"></div><b></b><b></b><b class="s"></b>
+        </div></div>
+      </div>
+      <svg class="cursor" id="heroCursor" viewBox="0 0 22 30" aria-hidden="true"><path d="M2 2v22l6-5.6 4 9.2 3.6-1.6-4-9h8.2z" fill="#000" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg>
+    </div></div>
+  </div>
+  <p class="tryhint">Try it: point at the notch (or Tab to it and press Enter), then pick a section in the pill.</p>
+</header>
+
+<section class="story" id="story" aria-label="A day with Overhead">
+  <div class="stage">
+    <div class="rail" id="rail"></div>
+    <div class="copy" id="copy"></div>
+    <div class="mac" aria-hidden="true">
+      <div class="lid"><div class="screen" id="screen"><div class="cam" id="cam">
+        <div class="wall" id="wall"></div>
+        <div class="menubar"><span><b>Finder</b>File Edit View Go Window Help</span><span id="clock">Tue 8 Dec 8:58</span></div>
+        <div class="dragfile" id="dragfile"><svg viewBox="0 0 54 66"><path d="M4 4h32l14 14v44H4z" fill="#fff" stroke="#c9c9cf"/><path d="M36 4v14h14" fill="#ececf0" stroke="#c9c9cf"/><rect x="12" y="30" width="30" height="3" rx="1.5" fill="#c4c4cc"/><rect x="12" y="38" width="24" height="3" rx="1.5" fill="#c4c4cc"/><rect x="12" y="46" width="28" height="3" rx="1.5" fill="#c4c4cc"/></svg></div>
+        <svg class="cursor" id="cursor" viewBox="0 0 22 30"><path d="M2 2v22l6-5.6 4 9.2 3.6-1.6-4-9h8.2z" fill="#000" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg>
+      </div></div></div>
+      <div class="base"></div>
+    </div>
+    <a class="skip" href="#features">Skip to features <span aria-hidden="true">&#8595;</span></a>
+  </div>
+</section>
+
+<section class="swipe" aria-label="A day with Overhead">
+  <p class="note">Open this page on your Mac to watch the notch at work. Here, swipe through the day.</p>
+  <div class="row" id="swipe"></div>
+</section>
+
+<div class="afterday"><div class="midcta reveal"><p>Free, for every Mac with a notch.</p><a class="btn primary" href="https://github.com/tlqqqqqi/overhead/releases/latest/download/Overhead.dmg">Download for Mac</a></div></div>
+
+<section class="features" id="features">
+  <div class="head">
+    <h2 class="reveal">Everything it does, <em>in one notch.</em></h2>
+    <p class="reveal">Each one below is the real app, drawn from its own screens.</p>
+  </div>
+
+  <article class="feat reveal">
+    <div class="clip"><video muted loop playsinline preload="none" poster="media/agents.jpg" aria-label="Every agent session with its log, one asks, Allow, then its subagents"><source src="media/agents.mp4" type="video/mp4"></video></div>
+    <div>
+      <div class="kind">Agents <span class="only">Only in Overhead</span></div>
+      <h3>Every agent at work, in one place.</h3>
+      <p>Each Claude Code and Codex session shows with its log and its subagents. When one wants to run a command, read it and Allow it right under the camera.</p>
+    </div>
+  </article>
+
+  <article class="feat flip reveal">
+    <div class="clip"><video muted loop playsinline preload="none" poster="media/pocket.jpg" aria-label="Shaking dragged files opens a pocket, which folds into a pill, follows to another desktop and gives a file to a mail"><source src="media/pocket.mp4" type="video/mp4"></video></div>
+    <div>
+      <div class="kind">Pocket</div>
+      <h3>Shake while you drag. A pocket opens.</h3>
+      <p>It holds the files above every window and on every desktop. Fold it into a pill, switch to the app you need, and drag them out where they go.</p>
+    </div>
+  </article>
+
+  <article class="feat reveal">
+    <div class="clip"><video muted loop playsinline preload="none" poster="media/system.jpg" aria-label="The system overview, then the CPU and network details"><source src="media/system.mp4" type="video/mp4"></video></div>
+    <div>
+      <div class="kind">System <span class="only">Only in Overhead</span></div>
+      <h3>Your whole Mac, in one glance.</h3>
+      <p>CPU per core, GPU, memory pressure, network per app, disk, battery and temperatures. Click a graph for its detail and the apps behind it.</p>
+    </div>
+  </article>
+
+  <article class="feat flip reveal">
+    <div class="clip"><video muted loop playsinline preload="none" poster="media/connection.jpg" aria-label="Dropping one app's connections from the Connection panel"><source src="media/connection.mp4" type="video/mp4"></video></div>
+    <div>
+      <div class="kind">Connection <span class="only">Only in Overhead</span></div>
+      <h3>See what talks to the internet. Cut it off.</h3>
+      <p>Every open connection, by app, with its live speed. Drop one app's connections without quitting it. Works with the client you already use.</p>
+    </div>
+  </article>
+
+  <article class="feat reveal">
+    <div class="clip"><video muted loop playsinline preload="none" poster="media/downloads.jpg" aria-label="A copied YouTube link downloads from the notch onto the shelf, then a playlist's transcripts"><source src="media/downloads.mp4" type="video/mp4"></video></div>
+    <div>
+      <div class="kind">Downloads <span class="only">Only in Overhead</span></div>
+      <h3>Copy a YouTube link. Get the video.</h3>
+      <p>The notch offers the link you just copied. Pick video, music or only the subtitles as a clean transcript; a whole playlist works the same way.</p>
+      <div class="sources"><span>YouTube</span><span>YouTube Music</span><span>Instagram</span><span>TikTok</span><span>X</span><span>Pinterest</span><span>VK</span><span>Rutube</span><span>and more</span></div>
+    </div>
+  </article>
+
+  <article class="feat flip reveal">
+    <div class="clip wide"><video muted loop playsinline preload="none" poster="media/home.jpg" aria-label="Home opens on hover with today's events and tasks, the weather, a timer and the system; Start Timer"><source src="media/home.mp4" type="video/mp4"></video></div>
+    <div>
+      <div class="kind">Home</div>
+      <h3>Your day, in one row.</h3>
+      <p>Hover the notch and Home is there: today's events and reminders, the weather, a timer and your Mac's pulse, side by side. Tick off a task or start a timer right there.</p>
+    </div>
+  </article>
+
+  <article class="feat reveal">
+    <div class="clip"><video muted loop playsinline preload="none" poster="media/convert.jpg" aria-label="A photo dropped on Convert becomes a PDF"><source src="media/convert.mp4" type="video/mp4"></video></div>
+    <div>
+      <div class="kind">Convert</div>
+      <h3>Drop it on Convert. Pick what it becomes.</h3>
+      <p>Images to JPG, HEIC or PDF, Office files to PDF, PDFs merged, split or shrunk, video and audio. Compress, Zip and Unzip too.</p>
+    </div>
+  </article>
+
+  <article class="feat flip reveal">
+    <div class="clip"><video muted loop playsinline preload="none" poster="media/customize.jpg" aria-label="A long press on the pill starts edit mode; the Weather tab is dragged next to Home; Done"><source src="media/customize.mp4" type="video/mp4"></video></div>
+    <div>
+      <div class="kind">Make it yours</div>
+      <h3>Hold the pill. Move things around.</h3>
+      <p>A long press and the tabs shake, as on the iPhone home screen: drag one to a new place, remove it, add one back, fill Home's empty slots. Pick one of four motion styles, Lively, Calm, Snappy or Bouncy, and a key for every tab.</p>
+    </div>
+  </article>
+
+  <div class="more reveal">
+    <h3>And more.</h3>
+    <ul>
+      <li><i data-icon="paste" aria-hidden="true"></i><b>Paste to file</b><span>Cmd-V on the notch: copied text becomes a text file, a screenshot a picture.</span></li>
+      <li><i data-icon="timer" aria-hidden="true"></i><b>Timer</b><span>A ring and the time beside the camera; send a task straight onto it.</span></li>
+      <li><i data-icon="calendar" aria-hidden="true"></i><b>Calendar and Reminders</b><span>Today beside the month; join a call or add an event in one click.</span></li>
+      <li><i data-icon="notices" aria-hidden="true"></i><b>Notch and notices</b><span>One switch per notice, with a live preview, and who speaks first.</span></li>
+      <li><i data-icon="weather" aria-hidden="true"></i><b>Weather</b><span>Now, 48 hours and 10 days, and when the rain stops. No account.</span></li>
+      <li><i data-icon="music" aria-hidden="true"></i><b>Music</b><span>Artwork, controls and a visualizer for Spotify, Apple Music and more.</span></li>
+      <li><i data-icon="peeks" aria-hidden="true"></i><b>Peeks and shoulders</b><span>Headphones, volume, brightness and Focus peek out beside the camera.</span></li>
+      <li><i data-icon="zip" aria-hidden="true"></i><b>Zip and Unzip</b><span>Pack or unpack on the shelf; peek inside a zip on hover.</span></li>
+      <li><i data-icon="shelf" aria-hidden="true"></i><b>A shelf that tidies itself</b><span>Files leave after a day; drag one out to keep it.</span></li>
+      <li><i data-icon="keyboard" aria-hidden="true"></i><b>Shortcuts</b><span>One key for the panel, one for each section.</span></li>
+      <li><i data-icon="settings" aria-hidden="true"></i><b>Settings</b><span>Home and its tabs, and every module's own page.</span></li>
+      <li><i data-icon="code" aria-hidden="true"></i><b>Free and open source</b><span>No subscription, no account. Native Swift for macOS 26.</span></li>
+    </ul>
+  </div>
+</section>
+
+<section class="finale" id="download">
+  <img src="img/icon-512.png" alt="">
+  <h2 class="reveal">Your notch, finally awake</h2>
+  <p class="reveal">Overhead is free.</p>
+  <div class="reveal">
+    <div class="ctas"><a class="btn primary" href="https://github.com/tlqqqqqi/overhead/releases/latest/download/Overhead.dmg">Download for Mac</a><a class="btn ghost" href="https://github.com/tlqqqqqi/overhead">GitHub</a></div>
+    <div class="oneliner"><span>or in Terminal</span><code>curl -fsSL https://overhead.artsch.dev/install.sh | bash</code><button type="button" class="copybtn" aria-label="Copy the install command">Copy</button></div>
+  </div>
+</section>
+
+<footer><span>Overhead · ASh</span><span>Source on GitHub</span></footer>
+
+<script>
+// ---------- Motion: the app's springs (DESIGN.md, Lively), as CSS linear() easings ----------
+function spring(response, damping) {
+  const w0 = 2 * Math.PI / response;
+  let x, dur;
+  if (damping < 1) {
+    const wd = w0 * Math.sqrt(1 - damping * damping), a = damping * w0;
+    x = t => 1 - Math.exp(-a * t) * (Math.cos(wd * t) + (a / wd) * Math.sin(wd * t));
+    dur = Math.log(400) / a;
+  } else { x = t => 1 - (1 + w0 * t) * Math.exp(-w0 * t); dur = 8.3 / w0; }
+  const pts = []; for (let i = 0; i <= 48; i++) pts.push(i === 48 ? 1 : +x(i / 48 * dur).toFixed(4));
+  return { ease: `linear(${pts.join(",")})`, dur: +dur.toFixed(3) };
+}
+// open 0.45/0.75 (about 3 % overshoot), shape change 0.45/0.8, close 0.35/1, content 0.25/1, lens 0.35/1.
+const SPR = { open: spring(.45, .75), change: spring(.45, .8), close: spring(.35, 1), content: spring(.25, 1), lens: spring(.35, 1), cam: spring(.6, 1) };
+const HOVER_OPEN = 120, HOVER_CLOSE = 300, CAMERA = 24, PILL_GAP = 10;
+const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const tr = (props, s, delay = 0) => props.map(p => `${p} ${s.dur}s ${s.ease} ${delay}s`).join(", ");
+const pt = n => `calc(100cqw * ${n} / 1470)`;
+
+const ICON = {
+  home: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3.5" y="3.5" width="7" height="7" rx="2"/><rect x="13.5" y="3.5" width="7" height="7" rx="2"/><rect x="3.5" y="13.5" width="7" height="7" rx="2"/><rect x="13.5" y="13.5" width="7" height="7" rx="2"/></svg>',
+  agents: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"><path d="M10 3l1.6 4.4L16 9l-4.4 1.6L10 15l-1.6-4.4L4 9l4.4-1.6z"/><path d="M17.5 13l.9 2.4 2.4.9-2.4.9-.9 2.4-.9-2.4-2.4-.9 2.4-.9z"/></svg>',
+  stats: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="6" y="6" width="12" height="12" rx="2"/><rect x="9.5" y="9.5" width="5" height="5" rx="1"/><path d="M9 3v3M15 3v3M9 18v3M15 18v3M3 9h3M3 15h3M18 9h3M18 15h3"/></svg>',
+  calendar: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3.5" y="5" width="17" height="15" rx="3"/><path d="M3.5 9.5h17M8 3v4M16 3v4"/><circle cx="8" cy="13.5" r=".9" fill="currentColor"/><circle cx="12" cy="13.5" r=".9" fill="currentColor"/><circle cx="16" cy="13.5" r=".9" fill="currentColor"/><circle cx="8" cy="16.8" r=".9" fill="currentColor"/><circle cx="12" cy="16.8" r=".9" fill="currentColor"/></svg>',
+  weather: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M7 18.5h10a3.5 3.5 0 0 0 .4-7 5 5 0 0 0-9.6-1A4 4 0 0 0 7 18.5z"/><path d="M15 4.5v-1.5M19.2 6.3l1-1M20.8 10.5h1.5"/></svg>',
+  shelf: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"><path d="M3.5 13.5l2.6-7.2A2 2 0 0 1 8 5h8a2 2 0 0 1 1.9 1.3l2.6 7.2V18a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/><path d="M3.5 13.5h5l1 2h5l1-2h5"/></svg>',
+  connection: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.6 2.4 3.6 5.2 3.6 8.5s-1 6.1-3.6 8.5c-2.6-2.4-3.6-5.2-3.6-8.5s1-6.1 3.6-8.5z"/></svg>',
+  hand: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11V4.5a1.5 1.5 0 0 1 3 0V10m0-1.5a1.5 1.5 0 0 1 3 0V11m0-1a1.5 1.5 0 0 1 3 0v4.5a6.5 6.5 0 0 1-6.5 6.5h-.6a6 6 0 0 1-4.8-2.4L4.6 15.3a1.6 1.6 0 0 1 2.4-2.1L9 15"/></svg>',
+};
+const SECTIONS = ["home", "agents", "stats", "calendar", "weather", "shelf", "connection"];
+const TITLES = { home: "Home", agents: "Agents", stats: "System", calendar: "Calendar", weather: "Weather", shelf: "Shelf", connection: "Connection" };
+// The panels: real renders; a panel is the render's pixels / 2 wide and 24 pt taller than them.
+const PANELS = {
+  home: { img: "landing-home-0-idle.png", w: 995, h: 146 },
+  agents: { img: "landing-agents-0-grid.png", w: 760, h: 320 },
+  stats: { img: "landing-system-0-overview.png", w: 640, h: 288 },
+  calendar: { img: "calendar-1-agenda-and-month.png", w: 580, h: 266 },
+  weather: { img: "weather-tab-1-rain-stopping.png", w: 492, h: 216 },
+  shelf: { img: "landing-download-6-done.png", w: 520, h: 208 },
+  connection: { img: "landing-connection-0-list.png", w: 900, h: 300 },
+};
+
+// ---------- One notch: shape, views and pill, in a screen's container units ----------
+function Notch(screen, host = screen) {
+  const el = document.createElement("div"); el.className = "notch"; el.innerHTML = '<div class="clip"></div>';
+  const pill = document.createElement("div"); pill.className = "pill"; pill.innerHTML = '<i class="lens"></i>';
+  host.appendChild(el); host.appendChild(pill);
+  const clip = el.firstChild, lens = pill.firstChild, views = {};
+  let current = null, sel = null, size = { w: 185, h: 32 };
+  SECTIONS.forEach(k => {
+    const b = document.createElement("button"); b.className = "it"; b.dataset.k = k; b.type = "button"; b.tabIndex = -1;
+    b.setAttribute("aria-label", TITLES[k]); b.innerHTML = ICON[k] + `<span>${TITLES[k]}</span>`; pill.appendChild(b);
+  });
+  function view(key, html, w, cls = "") {
+    const v = document.createElement("div"); v.className = "view " + cls; v.style.width = pt(w); v.innerHTML = html; clip.appendChild(v); views[key] = v; return v;
+  }
+  function shape(w, h, s, radius) {
+    size = { w, h };
+    el.style.transition = tr(["width", "height", "border-radius"], s);
+    el.style.width = pt(w); el.style.height = pt(h);
+    el.style.borderRadius = `0 0 ${pt(radius)} ${pt(radius)}`;
+    pill.style.transition = tr(["top"], s) + ", " + tr(["opacity", "filter", "transform"], SPR.content);
+    pill.style.top = pt(h + PILL_GAP);
+  }
+  function reveal(v, delay = 0.06) {
+    v.style.transition = tr(["opacity", "filter", "transform"], SPR.content, delay);
+    v.style.opacity = 1; v.style.filter = "blur(0px)"; v.style.transform = "translateX(-50%)";
+  }
+  function fade(v, s = 0.15) {
+    v.style.transition = `opacity ${s}s ease-out, filter ${s}s ease-out`; v.style.opacity = 0;
+  }
+  function select(key, animate = true) {
+    sel = key;
+    [...pill.querySelectorAll(".it")].forEach(it => { it.classList.toggle("sel", it.dataset.k === key); it.tabIndex = pill.classList.contains("on") ? 0 : -1; });
+    const it = pill.querySelector(`.it[data-k="${key}"]`);
+    lens.style.transition = animate ? tr(["left", "width"], SPR.lens) : "none";
+    lens.style.left = it.offsetLeft + "px"; lens.style.width = it.offsetWidth + "px";
+  }
+  function showPill(on, key) {
+    if (on) {
+      pill.classList.add("on"); if (key) select(key, false);
+      pill.style.opacity = 1; pill.style.filter = "blur(0px)"; pill.style.transform = "translateX(-50%) scale(1)";
+      pill.querySelectorAll(".it").forEach(i => i.tabIndex = 0);
+    } else {
+      pill.classList.remove("on"); pill.style.opacity = 0; pill.style.filter = "blur(8px)"; pill.style.transform = "translateX(-50%) scale(.96)";
+      pill.querySelectorAll(".it").forEach(i => i.tabIndex = -1);
+    }
+  }
+  return {
+    el, pill, views, view,
+    get current() { return current; }, get selected() { return sel; }, get size() { return size; },
+    // Open from closed (or a peek) to a panel; its section selected in the pill (null: none).
+    open(key, w, h, section) {
+      el.classList.add("open"); shape(w, h, SPR.open, 32);
+      Object.entries(views).forEach(([k, v]) => k !== key && fade(v));
+      current = key; reveal(views[key]);
+      if (section) { showPill(true, section); } else showPill(false);
+    },
+    // Switch section: the new one slides 24 pt in from its side of the pill, the old one out.
+    section(key, w, h, sec = key) {
+      const from = current, dir = SECTIONS.indexOf(sec) > SECTIONS.indexOf(sel) ? 1 : -1;
+      if (from && views[from]) {
+        const o = views[from];
+        o.style.transition = tr(["opacity", "transform"], SPR.content);
+        o.style.opacity = 0; o.style.transform = `translateX(calc(-50% - ${pt(24 * dir)}))`;
+      }
+      const v = views[key];
+      v.style.transition = "none"; v.style.filter = "blur(0px)"; v.style.opacity = 0; v.style.transform = `translateX(calc(-50% + ${pt(24 * dir)}))`;
+      v.getBoundingClientRect();
+      v.style.transition = tr(["opacity", "transform"], SPR.content);
+      v.style.opacity = 1; v.style.transform = "translateX(-50%)";
+      shape(w, h, SPR.change, 32); current = key; select(sec);
+    },
+    // The same place changes state: a cross-fade, the shape follows on the change spring.
+    change(key, w, h) {
+      if (current && views[current]) fade(views[current], SPR.content.dur);
+      const v = views[key]; v.style.transition = "none"; v.style.filter = "blur(0px)"; v.style.transform = "translateX(-50%)"; v.getBoundingClientRect();
+      v.style.transition = `opacity ${SPR.content.dur}s ease`; v.style.opacity = 1;
+      shape(w, h, SPR.change, 32); current = key;
+    },
+    // A peek: wider and taller, no pill.
+    peek(key, w, h) {
+      el.classList.remove("open"); shape(w, h, SPR.change, 16);
+      Object.entries(views).forEach(([k, v]) => k !== key && fade(v));
+      current = key; reveal(views[key]); showPill(false);
+    },
+    // Close: the content fades first (0.15 s), then the shape closes, critically damped.
+    close() {
+      Object.values(views).forEach(v => fade(v)); showPill(false); current = null;
+      setTimeout(() => { el.classList.remove("open"); shape(185, 32, SPR.close, 11); }, still ? 0 : 150);
+    },
+    // Where a pill tab's icon is, in the host's own (unzoomed) px, once `sel` is selected and the panel is h pt tall.
+    tabPoint(key, hostWidth, h) {
+      const it = pill.querySelector(`.it[data-k="${key}"]`);
+      const left = hostWidth / 2 - pill.offsetWidth / 2;
+      const x = left + it.offsetLeft + (it.classList.contains("sel") ? it.offsetHeight / 2 + 2 : it.offsetWidth / 2);
+      const y = (h + PILL_GAP) * hostWidth / 1470 + it.offsetTop + it.offsetHeight / 2;
+      return { x, y };
+    },
+    select, showPill,
+  };
+}
+
+const $ = id => document.getElementById(id);
+
+// ---------- The hero: a notch to try ----------
+// First, once: a Claude Code request peeks out while someone reads in the browser; the pointer goes up, the
+// notch opens on Agents with the request, Allow, it closes. Then the notch asks for the visitor's pointer:
+// hover (or Tab and Enter) opens Home; the pill switches real panels; Escape closes.
+const touch = matchMedia("(hover: none)").matches;
+(() => {
+  const screen = $("heroScreen");
+  const n = Notch(screen);
+  const hint = n.view("hint", `<div class="msg">${ICON.hand}Point your cursor at me</div>`, 300, "peek");
+  hint.style.height = "100%";
+  // Home is drawn eagerly so the first hover never shows an empty panel.
+  Object.entries(PANELS).forEach(([k, p]) => n.view(k, `<img src="img/${p.img}" alt="${TITLES[k]} panel"${k === "home" ? ' fetchpriority="high"' : ' loading="lazy"'}>`, p.w));
+  const ASK = { w: 360, h: 44 }, REQ = { img: "landing-agents-1-approval.png", w: 760, h: 320 }, DONE = { img: "landing-agents-2-allowed.png", w: 760, h: 320 };
+  n.view("ask", `<img src="img/landing-agents-1-peek.png" alt="Claude asks to run a command">`, ASK.w, "peek");
+  n.view("req", `<img src="img/${REQ.img}" alt="The request in the Agents panel">`, REQ.w);
+  n.view("done", `<img src="img/${DONE.img}" alt="">`, DONE.w);
+  const hit = document.createElement("div"); hit.className = "hit"; hit.tabIndex = 0; hit.setAttribute("role", "button");
+  hit.setAttribute("aria-label", "The notch. Press Enter to open it"); hit.setAttribute("aria-expanded", "false"); screen.appendChild(hit);
+  let openTimer = 0, closeTimer = 0, isOpen = false;
+  const idle = () => { n.peek("hint", 300, 44); };
+  function open(fromKeyboard) {
+    clearTimeout(closeTimer); if (isOpen) return; isOpen = true;
+    const p = PANELS.home; n.open("home", p.w, p.h + CAMERA, "home");
+    hit.setAttribute("aria-expanded", "true");
+    if (fromKeyboard) n.pill.querySelector(".it.sel").focus({ preventScroll: true });
+    hit.style.display = "none";
+  }
+  function close(toHit) {
+    if (!isOpen) return; isOpen = false; n.close(); hit.style.display = ""; hit.setAttribute("aria-expanded", "false");
+    if (toHit) hit.focus({ preventScroll: true });
+    setTimeout(() => !isOpen && idle(), 700);
+  }
+  const enter = () => { stopIntro(); clearTimeout(closeTimer); clearTimeout(openTimer); if (!isOpen) openTimer = setTimeout(open, HOVER_OPEN); };
+  const leave = () => { if (n.pill.contains(document.activeElement)) return; clearTimeout(openTimer); clearTimeout(closeTimer); closeTimer = setTimeout(close, HOVER_CLOSE); };
+  hit.addEventListener("pointerenter", enter); hit.addEventListener("pointerleave", leave);
+  hit.addEventListener("click", () => { stopIntro(); open(); });
+  hit.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); stopIntro(); open(true); } });
+  screen.addEventListener("keydown", e => { if (e.key === "Escape" && isOpen) { e.preventDefault(); close(true); } });
+  n.pill.addEventListener("focusout", e => { if (isOpen && !n.pill.contains(e.relatedTarget)) closeTimer = setTimeout(() => close(false), HOVER_CLOSE); });
+  [n.el, n.pill].forEach(e => { e.addEventListener("pointerenter", () => clearTimeout(closeTimer)); e.addEventListener("pointerleave", leave); });
+  n.pill.addEventListener("click", e => {
+    const it = e.target.closest(".it"); if (!it || it.dataset.k === n.selected) return;
+    const p = PANELS[it.dataset.k]; n.section(it.dataset.k, p.w, p.h + CAMERA);
+  });
+  n.pill.addEventListener("focusin", () => clearTimeout(closeTimer));
+
+  // The first move. Skipped under Reduce Motion and on phones; any touch of the notch ends it at once.
+  const cur = $("heroCursor"), page = $("browserScroll"), steps = [];
+  let playing = false;
+  const at = (ms, f) => steps.push(setTimeout(f, ms));
+  const W = () => screen.clientWidth, P = v => v * W() / 1470;
+  const point = (x, y) => { cur.style.left = (x - P(2)) + "px"; cur.style.top = (y - P(2)) + "px"; };
+  function tap(x, y) {
+    cur.classList.add("down");
+    const r = document.createElement("i"); r.className = "ripple"; r.style.left = x + "px"; r.style.top = y + "px"; screen.appendChild(r);
+    setTimeout(() => r.remove(), 600); setTimeout(() => cur.classList.remove("down"), 130);
+  }
+  function stopIntro() {
+    if (!playing) return; playing = false; steps.forEach(clearTimeout);
+    cur.classList.remove("on"); page.style.transition = "none";
+    if (!isOpen) { if (n.current && n.current !== "hint") n.close(); setTimeout(() => !isOpen && idle(), n.current ? 500 : 0); }
+  }
+  function intro() {
+    playing = true;
+    cur.style.transition = "none"; point(W() * .63, W() * .25); cur.getBoundingClientRect(); cur.style.transition = "";
+    at(500, () => { cur.classList.add("on"); page.style.transition = "transform 2.6s cubic-bezier(.3,.1,.2,1)"; page.style.transform = `translateY(${-P(170)}px)`; point(W() * .6, W() * .27); });
+    // The request peeks out of the notch.
+    at(1700, () => n.peek("ask", ASK.w, ASK.h));
+    // The pointer goes up to it; the hover opens the panel on Agents with the request (the app's own route).
+    at(3000, () => point(W() / 2 + P(40), P(24)));
+    at(3900 + HOVER_OPEN, () => n.open("req", REQ.w, REQ.h + CAMERA, "agents"));
+    // Allow: 1373 x 284 in the 1520 x 640 render.
+    const ax = () => W() / 2 - P(REQ.w) / 2 + P(REQ.w) * 1373 / 1520, ay = () => P(CAMERA) + P(REQ.h) * 284 / 640;
+    at(4700, () => point(ax(), ay()));
+    at(5750, () => tap(ax(), ay()));
+    at(5880, () => n.change("done", DONE.w, DONE.h + CAMERA));
+    // Away; the notch closes on its 0.3 s, then waits for the visitor.
+    at(7300, () => point(W() * .68, W() * .27));
+    at(7600 + HOVER_CLOSE, () => n.close());
+    at(8700, () => { cur.classList.remove("on"); playing = false; idle(); });
+  }
+  if (touch) { n.pill.inert = true; hit.remove(); const p = PANELS.home; setTimeout(() => n.open("home", p.w, p.h + CAMERA, "home"), still ? 0 : 600); }
+  else if (still || new URLSearchParams(location.search).has("step")) setTimeout(idle, still ? 0 : 900);
+  else setTimeout(intro, 900);
+  window.__heroIntro = { stop: stopIntro, get playing() { return playing; } };
+})();
+
+// ---------- The story: one Mac through a day ----------
+// act: away = the notch on its own (closed or a peek); tab = open on Home, then click the section;
+// allow = then click Allow (ax/ay: fractions of the render); drag = drop a file on the notch's Files Tray.
+const STEPS = [
+  { time: "8:58", giant: "quiet", h: "This is your notch.", p: "A black cut-out around the camera. Until now it only hid the menu bar.", act: "away" },
+  { time: "9:02", giant: "peek", h: "It speaks when something happens.", p: "Headphones connect, the volume changes, a download finishes: the notch grows just enough to tell you, then settles back.", act: "away", peek: { img: "peek-ring-77.png", w: 360, h: 44 } },
+  { time: "9:30", giant: "today", sec: "calendar", h: "Your day, one hover away.", p: "Move the pointer up and the notch springs open. Today's events and reminders sit next to the month; join a call or tick off a task right there.", act: "tab" },
+  { time: "10:14", giant: "rain?", sec: "weather", h: "Know before you look outside.", p: "Now, the next hours and the coming days, with the line that matters: when the rain stops.", act: "tab" },
+  { time: "11:40", giant: "agents", sec: "agents", h: "Allow Claude Code without leaving your work.", p: "When Claude Code or Codex wants to run a command, the notch lights up. Read the command, then Allow or Deny.", act: "allow",
+    panel: { img: "landing-agents-1-approval.png", w: 760, h: 320 }, ax: 1373 / 1520, ay: 284 / 640 },
+  { time: "14:05", giant: "stats", sec: "stats", h: "Your whole Mac, in one glance.", p: "CPU, memory, GPU, network, disk, battery and temperatures, as graphs you read at a glance.", act: "tab" },
+  { time: "16:20", giant: "shelf", sec: "shelf", h: "Somewhere to put things down.", p: "Drag a file to the notch and drop it on Files Tray: it lands on the shelf, ready to keep, AirDrop or convert.", act: "drag",
+    tiles: { img: "8a-drop-three-tiles.png", w: 520, h: 136 }, panel: { img: "landing-paste-0-one-file.png", w: 520, h: 136 } },
+  { time: "18:45", giant: "connection", sec: "connection", h: "See what talks to the internet.", p: "Every open connection by app, with its live speed, and a way to drop the ones you don't want.", act: "tab" },
+];
+
+const story = $("story"), copy = $("copy"), rail = $("rail"), screen = $("screen"), cam = $("cam");
+const cursor = $("cursor"), dragfile = $("dragfile"), clock = $("clock"), wall = $("wall");
+story.style.height = (STEPS.length * 90 + 30) + "vh";
+const sn = Notch(screen, cam);
+const panelOf = s => s.panel || PANELS[s.sec];
+STEPS.forEach((s, i) => {
+  const t = document.createElement("div"); t.className = "step-text";
+  t.innerHTML = `<div class="time">${s.time}</div><div class="giant">${s.giant}</div><h2>${s.h}</h2><p>${s.p}</p>`;
+  copy.appendChild(t); rail.appendChild(document.createElement("b"));
+  s.key = "s" + i;
+  if (s.peek) sn.view(s.key, `<img src="img/${s.peek.img}" alt="">`, s.peek.w, "peek");
+  if (s.sec) { const p = panelOf(s); sn.view(s.key, `<img src="img/${p.img}" alt="">`, p.w); }
+  if (s.tiles) sn.view(s.key + "t", `<img src="img/${s.tiles.img}" alt="">`, s.tiles.w);
+});
+sn.view("home", `<img src="img/${PANELS.home.img}" alt="">`, PANELS.home.w);
+// The giant word fits its column whatever its length.
+function fitGiants() {
+  const w = copy.clientWidth;
+  copy.querySelectorAll(".giant").forEach(g => { g.style.fontSize = Math.min(164, Math.max(56, w / (g.textContent.length * 0.5))) + "px"; });
+}
+fitGiants();
+
+const W = () => screen.clientWidth, P = n => n * W() / 1470;
+// The camera leans in on an open panel so it fills most of the screen; it never crops the panel or its pill.
+function zoomFor(w, h, pill) { return Math.max(1, Math.min(2.5, 1380 / w, 900 / (h + (pill ? PILL_GAP + 36 + 14 : 14)))); }
+function setZoom(z) { cam.style.transition = `transform ${SPR.cam.dur}s ${SPR.cam.ease}`; cam.style.transform = `scale(${z})`; }
+let current = -1, timers = [], active = true;
+const later = (ms, f) => timers.push(setTimeout(f, ms));
+function moveCursor(x, y, instant) { cursor.style.transition = instant ? "none" : ""; cursor.style.left = (x - P(2)) + "px"; cursor.style.top = (y - P(2)) + "px"; }
+function click(x, y, at) {
+  later(at, () => { cursor.classList.add("down"); const r = document.createElement("i"); r.className = "ripple"; r.style.left = x + "px"; r.style.top = y + "px"; cam.appendChild(r); later(600, () => r.remove()); });
+  later(at + 130, () => cursor.classList.remove("down"));
+}
+function openHome() { const p = PANELS.home; sn.open("home", p.w, p.h + CAMERA, "home"); setZoom(zoomFor(p.w, p.h + CAMERA, true)); }
+// The pointer travels to a pill tab and clicks; the section slides in.
+function tabTo(s, at) {
+  const p = panelOf(s);
+  later(at, () => { const t = sn.tabPoint(s.sec, W(), sn.size.h); moveCursor(t.x, t.y); });
+  later(at + 950, () => { const t = sn.tabPoint(s.sec, W(), sn.size.h); click(t.x, t.y, 0); });
+  // The section follows the click a beat later, as the app's press does; the pill then moves with the new panel.
+  later(at + 1120, () => { sn.section(s.key, p.w, p.h + CAMERA, s.sec); setZoom(zoomFor(p.w, p.h + CAMERA, true)); });
+  return at + 1120;
+}
+
+function show(i) {
+  if (i === current || !active || !STEPS[i]) return;
+  const prev = STEPS[current]; current = i; timers.forEach(clearTimeout); timers = [];
+  const s = STEPS[i], cx = W() / 2;
+  [...copy.children].forEach((t, k) => { t.classList.toggle("on", k === i); t.classList.toggle("past", k < i); });
+  [...rail.children].forEach((b, k) => b.classList.toggle("on", k === i));
+  clock.textContent = "Tue 8 Dec " + s.time;
+  wall.style.transform = `translateY(${-i * 0.5}%) scale(${1 + i * 0.005})`;
+  dragfile.className = "dragfile";
+  const wasOpen = !!sn.current && sn.current !== STEPS[1].key;
+
+  if (s.act === "away") {
+    if (sn.current) sn.close();
+    setZoom(1); moveCursor(W() * .72, W() * .5);
+    if (s.peek) later(wasOpen ? 600 : 200, () => { sn.peek(s.key, s.peek.w, s.peek.h); setZoom(2.2); });
+    return;
+  }
+  if (s.act === "drag") {
+    // A file dragged up from the desktop; the notch opens its drop tiles; the drop lands it on the shelf.
+    if (sn.current) sn.close();
+    setZoom(1);
+    const sx = W() * .3, sy = W() * .48;
+    dragfile.style.transition = "none"; dragfile.style.left = (sx - P(14)) + "px"; dragfile.style.top = (sy - P(20)) + "px";
+    moveCursor(sx, sy, true);
+    const tx = cx - P(173), ty = P(CAMERA + 68);   // Files Tray, the left of the three drop tiles
+    later(400, () => { dragfile.style.transition = ""; cursor.style.transition = ""; dragfile.classList.add("on"); moveCursor(tx, ty); dragfile.style.left = (tx - P(14)) + "px"; dragfile.style.top = (ty - P(20)) + "px"; });
+    later(1000, () => { sn.open(s.key + "t", s.tiles.w, s.tiles.h + CAMERA, null); setZoom(zoomFor(s.tiles.w, s.tiles.h + CAMERA, false)); });
+    later(1450, () => { dragfile.classList.add("drop"); click(tx, ty, 0); });
+    later(1650, () => { const p = s.panel; sn.change(s.key, p.w, p.h + CAMERA); sn.showPill(true, "shelf"); setZoom(zoomFor(p.w, p.h + CAMERA, true)); });
+    return;
+  }
+  // Every open starts on Home; then the section in the pill.
+  let at = 0;
+  if (!wasOpen) {
+    if (sn.current) sn.close();
+    setZoom(1); moveCursor(cx + P(10), P(14));
+    later(900 + HOVER_OPEN, openHome); at = 1500;
+  }
+  const done = tabTo(s, at);
+  if (s.act === "allow") {
+    later(done + 700, () => { const p = panelOf(s), x = cx - P(p.w) / 2 + P(p.w) * s.ax, y = P(CAMERA) + P(p.h) * s.ay; moveCursor(x, y); click(x, y, 950); });
+  }
+}
+
+// A jump from the nav (or the skip link) does not play the story on its way: the story stops listening
+// until the jump has landed.
+let jumping = false, stepMode = false;
+function onScroll() {
+  if (jumping || stepMode) return;
+  const r = story.getBoundingClientRect(), span = story.offsetHeight - innerHeight;
+  if (span <= 0) return;
+  if (r.bottom < 0 || r.top > innerHeight) return;
+  const p = Math.min(Math.max(-r.top / span, 0), 0.9999);
+  show(Math.floor(p * STEPS.length));
+}
+addEventListener("scroll", onScroll, { passive: true });
+addEventListener("resize", () => { fitGiants(); current = -1; onScroll(); });
+document.querySelectorAll('a[href^="#"]').forEach(a => a.addEventListener("click", e => {
+  const id = a.getAttribute("href").slice(1); const target = id ? document.getElementById(id) : null;
+  if (!id) return;
+  e.preventDefault(); jumping = true; timers.forEach(clearTimeout); timers = [];
+  // The story and the videos hold still while the page is veiled; nothing plays on the way.
+  document.querySelectorAll(".feat video").forEach(v => v.pause());
+  const veil = $("veil");
+  const land = () => {
+    const y = target ? target.getBoundingClientRect().top + scrollY : 0;
+    window.scrollTo({ top: y, behavior: "auto" });
+    history.replaceState(null, "", "#" + id);
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      jumping = false; current = -1; onScroll();
+      veil.classList.add("off"); veil.classList.remove("on");
+      setTimeout(() => veil.classList.remove("off"), 220);
+      // The videos now on screen pick up again.
+      document.querySelectorAll(".feat video").forEach(v => { vo.unobserve(v); vo.observe(v); });
+    }));
+  };
+  if (still) return land();
+  veil.classList.remove("off"); veil.classList.add("on");
+  setTimeout(land, 150);
+}));
+// The story only animates while it is on screen.
+new IntersectionObserver(es => es.forEach(e => {
+  active = e.isIntersecting;
+  if (!active) { timers.forEach(clearTimeout); timers = []; } else { current = -1; onScroll(); }
+})).observe(story);
+show(0); onScroll();
+
+// Small screens: the same day, as cards with the real panels.
+const swipe = $("swipe");
+STEPS.forEach(s => {
+  const c = document.createElement("article"); c.className = "card";
+  const img = s.peek ? s.peek.img : s.sec ? panelOf(s).img : null;
+  const shot = img ? `<div class="shot"><img src="img/${img}" alt="" loading="lazy"></div>` : `<div class="shot none" aria-hidden="true"></div>`;
+  c.innerHTML = `${shot}<div class="time">${s.time}</div><h3>${s.h}</h3><p>${s.p}</p>`;
+  swipe.appendChild(c);
+});
+
+// The moving row: every feature with the SF Symbol the app gives it. The copy is for the seamless loop.
+// Our own line icons (not Apple's symbols), drawn on a 24 pt grid.
+const LINE = {
+  download: '<circle cx="12" cy="12" r="9"/><path d="M12 7.5v8M8.5 12.5 12 16l3.5-3.5"/>',
+  playlist: '<rect x="4" y="9" width="16" height="11" rx="2.5"/><path d="M6.5 6h11M9 3h6"/>',
+  agents: '<path d="M11 3.5c.6 4.2 2.3 5.9 6.5 6.5-4.2.6-5.9 2.3-6.5 6.5-.6-4.2-2.3-5.9-6.5-6.5 4.2-.6 5.9-2.3 6.5-6.5z"/><path d="M18.5 15.5v4M16.5 17.5h4"/>',
+  allow: '<rect x="3.5" y="3.5" width="17" height="17" rx="5"/><path d="m8 12.3 2.8 2.7L16 9.5"/>',
+  system: '<rect x="6.5" y="6.5" width="11" height="11" rx="2"/><path d="M9.5 3.5v3M14.5 3.5v3M9.5 17.5v3M14.5 17.5v3M3.5 9.5h3M3.5 14.5h3M17.5 9.5h3M17.5 14.5h3"/>',
+  connection: '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.4 2.4 3.4 5.2 3.4 8.5s-1 6.1-3.4 8.5c-2.4-2.4-3.4-5.2-3.4-8.5s1-6.1 3.4-8.5z"/>',
+  paste: '<rect x="5" y="4.5" width="14" height="16" rx="2.5"/><path d="M9 4.5v-.7c0-.7.5-1.3 1.2-1.3h3.6c.7 0 1.2.6 1.2 1.3v.7M8.5 11h7M8.5 14.5h5"/>',
+  pocket: '<path d="M4 7.5h16v5.5a8 8 0 0 1-16 0z"/><path d="M8 11.5c1.2 1 2.5 1.5 4 1.5s2.8-.5 4-1.5"/>',
+  convert: '<path d="M19 9a7.5 7.5 0 0 0-13.2-2.2M5 15a7.5 7.5 0 0 0 13.2 2.2"/><path d="M5.5 3.5v3.6h3.6M18.5 20.5v-3.6h-3.6"/>',
+  zip: '<path d="M6.5 3.5h7l4 4v13h-11z"/><path d="M11 6h1.5M10 8.5h1.5M11 11h1.5M10 13.5h1.5"/><rect x="9.8" y="16" width="2.9" height="2.6" rx=".8"/>',
+  shelf: '<path d="M3.5 13.5 6 6.5h12l2.5 7v4a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/><path d="M3.5 13.5h5l1 2h5l1-2h5"/>',
+  timer: '<circle cx="12" cy="13" r="7.5"/><path d="M12 9.5V13l2.5 1.8M10 2.8h4"/>',
+  calendar: '<rect x="3.5" y="5" width="17" height="15.5" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4"/>',
+  weather: '<path d="M7.5 19.5h9a3.6 3.6 0 0 0 .5-7.2 5 5 0 0 0-9.6-1.2 4.2 4.2 0 0 0 .1 8.4z"/><path d="M16.5 3.5V5M20.6 5.6l-1 1M22 10h-1.4"/>',
+  music: '<path d="M9 17.5v-12l10-2v12"/><circle cx="6.8" cy="17.5" r="2.3"/><circle cx="16.8" cy="15.5" r="2.3"/>',
+  peeks: '<path d="M4.5 15v-2.5a7.5 7.5 0 0 1 15 0V15"/><rect x="3.5" y="14" width="4" height="6" rx="1.6"/><rect x="16.5" y="14" width="4" height="6" rx="1.6"/>',
+  grid: '<rect x="4" y="4" width="6.5" height="6.5" rx="1.8"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.8"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.8"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.8"/>',
+  keyboard: '<rect x="2.5" y="6" width="19" height="12" rx="2.5"/><path d="M6.5 10h.01M9.8 10h.01M13.1 10h.01M16.4 10h.01M7.5 14h9"/>',
+  notices: '<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M9 5v1.5A1.5 1.5 0 0 0 10.5 8h3A1.5 1.5 0 0 0 15 6.5V5"/>',
+  settings: '<circle cx="12" cy="12" r="3"/><path d="M12 3.5v2.3M12 18.2v2.3M3.5 12h2.3M18.2 12h2.3M6 6l1.6 1.6M16.4 16.4 18 18M6 18l1.6-1.6M16.4 7.6 18 6"/>',
+  code: '<path d="m8.5 7-5 5 5 5M15.5 7l5 5-5 5M13.5 4.5l-3 15"/>',
+};
+const icon = k => `<svg viewBox="0 0 24 24">${LINE[k]}</svg>`;
+// The moving row: every feature with its icon. The copy is for the seamless loop.
+const MARQUEE = [
+  ["download", "Downloads from a link"], ["playlist", "Playlists and transcripts"], ["agents", "Every agent session"],
+  ["allow", "Allow from the notch"], ["system", "System monitor"], ["connection", "Connection per app"], ["paste", "Paste to file"],
+  ["pocket", "Pocket"], ["convert", "Convert"], ["zip", "Zip and Unzip"], ["shelf", "Shelf"],
+  ["timer", "Timer"], ["calendar", "Calendar and Reminders"], ["weather", "Weather"], ["music", "Music"],
+  ["peeks", "Peeks and shoulders"], ["grid", "Edit mode"], ["keyboard", "Shortcuts"],
+];
+const mq = $("marquee");
+[false, true].forEach(copyOf => MARQUEE.forEach(([k, name]) => {
+  const li = document.createElement("li"); if (copyOf) li.setAttribute("aria-hidden", "true");
+  li.innerHTML = `<i data-icon="${k}" aria-hidden="true">${icon(k)}</i>${name}`; mq.appendChild(li);
+}));
+document.querySelectorAll(".more i[data-icon]").forEach(i => i.innerHTML = icon(i.dataset.icon));
+
+// The feature videos load and play only while on screen, and not at all with Reduce Motion. Phones autoplay them.
+const vo = new IntersectionObserver(es => es.forEach(e => {
+  const v = e.target;
+  if (e.isIntersecting && !still && !jumping) { if (v.preload === "none") { v.preload = "auto"; v.load(); } v.play().catch(() => {}); } else v.pause();
+}), { threshold: .35 });
+document.querySelectorAll(".feat video").forEach(v => { if (touch && !still) v.autoplay = true; vo.observe(v); });
+
+const io = new IntersectionObserver(es => es.forEach(e => e.isIntersecting && e.target.classList.add("in")), { threshold: .15 });
+document.querySelectorAll(".reveal").forEach(el => io.observe(el));
+
+
+// The install one-liner: copy, then "Copied" for a moment.
+document.querySelectorAll(".copybtn").forEach(b => b.addEventListener("click", async () => {
+  const text = b.parentElement.querySelector("code").textContent;
+  try { await navigator.clipboard.writeText(text); } catch { const r = document.createRange(); r.selectNodeContents(b.parentElement.querySelector("code")); getSelection().removeAllRanges(); getSelection().addRange(r); document.execCommand("copy"); }
+  b.textContent = "Copied"; b.classList.add("done");
+  setTimeout(() => { b.textContent = "Copy"; b.classList.remove("done"); }, 1600);
+}));
+
+// ?step=N shows one step without scrolling (for checks)
+const q = new URLSearchParams(location.search).get("step");
+if (q !== null) { stepMode = true; document.querySelector(".hero").style.display = "none"; story.style.height = "100vh"; removeEventListener("scroll", onScroll); active = true; current = -1; show(+q);
+  document.querySelectorAll(".features,.finale,footer").forEach(e => e.style.display = "none"); }
+</script>
+</body>
+</html>
