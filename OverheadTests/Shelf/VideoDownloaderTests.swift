@@ -446,10 +446,11 @@ struct YtDlpCommandTests {
             deno: URL(fileURLWithPath: "/usr/local/bin/deno")
         )
         let env = YtDlpCommand.environment(base: ["PATH": "/usr/bin:/bin", "HOME": "/Users/someone"], tools: tools)
-        #expect(env["PATH"] == "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin")
+        let appBin = ToolLocator.appBinFolder
+        #expect(env["PATH"] == "/opt/homebrew/bin:/usr/local/bin:\(appBin):/usr/bin:/bin")
         #expect(env["HOME"] == "/Users/someone")
         let bare = YtDlpCommand.environment(base: [:], tools: tools)
-        #expect(bare["PATH"] == "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin")
+        #expect(bare["PATH"] == "/opt/homebrew/bin:/usr/local/bin:\(appBin):/usr/bin:/bin:/usr/sbin:/sbin")
     }
 
     @Test(arguments: ["file:///etc/passwd", "ftp://example.com/v", "javascript:alert(1)", "https://", "-o/tmp/x"])
@@ -483,6 +484,38 @@ struct ToolLocatorTests {
             == .failure(.missingTools("Install yt-dlp: brew install yt-dlp")))
         #expect(ToolLocator.locate(in: ["/opt/homebrew/bin"]) { $0.hasSuffix("yt-dlp") }
             == .failure(.missingTools("Install ffmpeg: brew install ffmpeg")))
+    }
+
+    @Test func theAppsOwnBinFolderIsInApplicationSupport() {
+        #expect(ToolLocator.appBinFolder(home: "/Users/someone")
+            == "/Users/someone/Library/Application Support/Overhead/bin")
+    }
+
+    @Test func theAppsOwnBinFolderIsSearchedBeforeHomebrew() throws {
+        let appBin = ToolLocator.appBinFolder
+        #expect(ToolLocator.searchPaths == [appBin, "/opt/homebrew/bin", "/usr/local/bin"])
+        let present: Set<String> = [
+            "\(appBin)/yt-dlp", "\(appBin)/ffmpeg", "/opt/homebrew/bin/yt-dlp", "/opt/homebrew/bin/ffmpeg",
+        ]
+        let tools = try ToolLocator.locate { present.contains($0) }.get()
+        #expect(tools.ytDlp.path == "\(appBin)/yt-dlp")
+        #expect(tools.ffmpeg.path == "\(appBin)/ffmpeg")
+    }
+
+    @Test func ffmpegAndFfprobeComeFromTheAppsOwnFolderFirst() {
+        let appBin = ToolLocator.appBinFolder
+        let found = FFmpegLocator.locate { $0.hasPrefix(appBin) || $0.hasPrefix("/opt/homebrew/bin/") }
+        #expect(found?.ffmpeg.path == "\(appBin)/ffmpeg")
+        #expect(found?.ffprobe.path == "\(appBin)/ffprobe")
+    }
+
+    @Test func theAppsOwnBinFolderIsOnThePathEvenForHomebrewTools() {
+        let tools = DownloadTools(
+            ytDlp: URL(fileURLWithPath: "/opt/homebrew/bin/yt-dlp"),
+            ffmpeg: URL(fileURLWithPath: "/opt/homebrew/bin/ffmpeg")
+        )
+        let env = YtDlpCommand.environment(base: ["PATH": "/usr/bin:/bin"], tools: tools)
+        #expect(env["PATH"] == "/opt/homebrew/bin:\(ToolLocator.appBinFolder):/usr/bin:/bin")
     }
 }
 

@@ -64,10 +64,19 @@ struct DownloadTools: Equatable, Sendable {
     var deno: URL? = nil
 }
 
-/// Finds Homebrew's yt-dlp and ffmpeg; a GUI app's PATH does not include Homebrew, so the
-/// usual folders are searched directly. Never bundled (their ready-made builds are GPL).
+/// Finds yt-dlp and ffmpeg: Overhead's own copies first (the installer's or the Shelf's tool
+/// download put them in Application Support/Overhead/bin), then Homebrew's. A GUI app's PATH
+/// includes neither, so the folders are searched directly. Never bundled in the app (their
+/// ready-made builds are GPL).
 enum ToolLocator {
-    static let searchPaths = ["/opt/homebrew/bin", "/usr/local/bin"]
+    /// `<home>/Library/Application Support/Overhead/bin`. The app is not sandboxed, so
+    /// `NSHomeDirectory()` is the real home.
+    static func appBinFolder(home: String) -> String {
+        (home as NSString).appendingPathComponent("Library/Application Support/Overhead/bin")
+    }
+
+    static let appBinFolder = appBinFolder(home: NSHomeDirectory())
+    static let searchPaths = [appBinFolder, "/opt/homebrew/bin", "/usr/local/bin"]
 
     static func locate(
         in folders: [String] = searchPaths,
@@ -212,15 +221,16 @@ enum YtDlpCommand {
         return runtime + cookies
     }
 
-    /// The app's environment with the tools' folders first on PATH: an app started from the
-    /// Dock or Finder has only the system folders there, so helpers yt-dlp looks up by name
-    /// (ffprobe, a JavaScript runtime) would not be found.
+    /// The app's environment with the tools' folders first on PATH, then Overhead's own bin
+    /// folder: an app started from the Dock or Finder has only the system folders there, so
+    /// helpers yt-dlp looks up by name (ffprobe, a JavaScript runtime) would not be found.
     static func environment(base: [String: String], tools: DownloadTools) -> [String: String] {
         var folders: [String] = []
         for tool in [tools.ytDlp, tools.ffmpeg, tools.deno].compactMap({ $0 }) {
             let folder = tool.deletingLastPathComponent().path
             if !folders.contains(folder) { folders.append(folder) }
         }
+        if !folders.contains(ToolLocator.appBinFolder) { folders.append(ToolLocator.appBinFolder) }
         let rest = (base["PATH"].flatMap { $0.isEmpty ? nil : $0 } ?? "/usr/bin:/bin:/usr/sbin:/sbin")
             .split(separator: ":").map(String.init).filter { !folders.contains($0) }
         var environment = base
@@ -665,7 +675,7 @@ final class LineBuffer: @unchecked Sendable {
 
 // MARK: - The downloader
 
-/// Runs Homebrew's yt-dlp into `folder` (Downloads in the app).
+/// Runs yt-dlp (Overhead's own copy or Homebrew's) into `folder` (Downloads in the app).
 @MainActor
 final class YtDlpDownloader: VideoDownloading {
     private let runner: any ProcessRunning
@@ -1184,7 +1194,7 @@ enum MP4Conversion {
 }
 
 /// Makes a downloaded video an MP4 QuickTime plays, through the Shelf's streaming runner
-/// (`ConvertProcess`) and Homebrew's ffmpeg and ffprobe (`FFmpegLocator`): ffprobe reads the
+/// (`ConvertProcess`) and ffmpeg and ffprobe (`FFmpegLocator`): ffprobe reads the
 /// file, ffmpeg (when needed) writes into the job folder with `-progress` on stdout, and the
 /// result is published into the destination under the download's own name, numbered rather
 /// than replacing anything (`ConversionPublisher`). Nothing is ever deleted here: the caller

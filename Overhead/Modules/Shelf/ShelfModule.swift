@@ -104,6 +104,10 @@ final class ShelfModule: NotchModule {
     }
 
     @ObservationIgnored let store: ShelfStore
+    /// The offer to fetch yt-dlp and ffmpeg when an action lacks them.
+    let tools: ToolSetup
+    /// Keeps Overhead's own yt-dlp current; nil leaves it alone.
+    @ObservationIgnored private let ytDlpUpdater: YtDlpUpdater?
     @ObservationIgnored private let drags: any DragWatching
     @ObservationIgnored private let sharing: any FileSharing
     @ObservationIgnored private let previewer: any FilePreviewing
@@ -260,7 +264,9 @@ final class ShelfModule: NotchModule {
             options: DownloadOptionsStore(defaults: .standard),
             convert: ConvertSetup(catalogue: ConvertCatalogue(isAvailable: ConvertAvailability.system, defaults: .standard)),
             shakes: watcher,
-            makePocketPresenter: { PocketWindow(model: $0) }
+            makePocketPresenter: { PocketWindow(model: $0) },
+            tools: .system(),
+            ytDlpUpdater: YtDlpUpdater()
         )
     }
 
@@ -284,8 +290,12 @@ final class ShelfModule: NotchModule {
         makePocketPresenter: (@MainActor (PocketModel) -> any PocketPresenting)? = nil,
         makePinterestDownloader: @escaping @MainActor (URL?) -> any VideoDownloading = { folder in
             folder.map { PinterestDownloader(folder: $0) } ?? PinterestDownloader()
-        }
+        },
+        tools: ToolSetup = .none(),
+        ytDlpUpdater: YtDlpUpdater? = nil
     ) {
+        self.tools = tools
+        self.ytDlpUpdater = ytDlpUpdater
         self.makePinterestDownloader = makePinterestDownloader
         self.shakes = shakes
         self.makePocketPresenter = makePocketPresenter
@@ -320,6 +330,7 @@ final class ShelfModule: NotchModule {
             try shelf.addLink(url, source: .dropped)
             self?.refresh()
         }
+        tools.changed = { [weak self] in self?.context?.changed() }
     }
 
     static var defaultRoot: URL {
@@ -373,7 +384,8 @@ final class ShelfModule: NotchModule {
     /// The cards' rows (link card included); a choosing card's row is taller, and taller again
     /// with the playlist switch.
     var cardsHeight: CGFloat {
-        let start = (linkOffer == nil ? 0 : Self.cardRowHeight) + CGFloat(conversions.board.jobs.count) * Self.cardRowHeight
+        let start = (linkOffer == nil ? 0 : Self.cardRowHeight) + (tools.isShown ? Self.cardRowHeight : 0)
+            + CGFloat(conversions.board.jobs.count) * Self.cardRowHeight
         return cardRows.reduce(start) { height, row in
             switch row {
             case let .card(card) where card.isChoosing:
@@ -1059,11 +1071,19 @@ final class ShelfModule: NotchModule {
         // A playlist's video goes into its folder; any other into the chosen folder (nil:
         // Downloads), read now so a change applies to the next download.
         let folder = card.folder ?? chosenFolder
-        let downloader = PinterestLink.handles(card.link) ? makePinterestDownloader(folder) : makeDownloader(folder)
+        let pin = PinterestLink.handles(card.link)
+        let downloader = pin ? makePinterestDownloader(folder) : makeDownloader(folder)
         downloaders[card.id] = downloader
+        if !pin { ytDlpUpdater?.updateIfDue() }
         let id = card.id
         let link = spotifyCards[id]?.match?.link ?? card.link
         downloader.start(link, options: card.options, probe: card.probe ?? VideoProbe()) { [weak self] in self?.downloadEvent($0, for: id) }
+    }
+
+    /// The card failed for want of yt-dlp or ffmpeg: its downloader said so, or the MP4
+    /// conversion after it found no ffmpeg.
+    private func lacksTools(_ failure: DownloadFailure, id: UUID) -> Bool {
+        downloaders[id]?.missingTools != nil || failure.reason == MP4Conversion.missingTools
     }
 
     /// Queued cards start as running ones end.
@@ -1105,6 +1125,13 @@ final class ShelfModule: NotchModule {
         // An event for no running card changes nothing: no import, no notice.
         guard let card = downloads.cards.first(where: { $0.id == id && $0.isRunning }) else { return }
         let oldPercent = download
+        if case let .failed(failure) = event {
+            if lacksTools(failure, id: id) {
+                tools.offer(.download) { [weak self] in self?.retry(id) }
+            } else if YtDlpUpdater.looksLikeExtractorBreak(failure.detail) {
+                ytDlpUpdater?.updateIfDue()
+            }
+        }
         let outcome = downloads.apply(event, to: id, now: now)
         forgetRemovedCards()
         let inPlaylist = card.group != nil
@@ -1226,6 +1253,19 @@ final class ShelfModule: NotchModule {
 
     /// Why actions that would fit the dropped files are hidden ("Install ffmpeg ...").
     var pendingConvertNotes: [String] { pendingConvert.map(conversions.catalogue.missingNotes(for:)) ?? [] }
+
+    /// The picker lacks its video and audio actions for want of ffmpeg, and Overhead can fetch it.
+    var convertNeedsTools: Bool {
+        guard let note = ConvertBackend.ffmpeg.missingNote, pendingConvertNotes.contains(note) else { return false }
+        return tools.isShown || !tools.missingBuilds(for: .convert).isEmpty
+    }
+
+    /// The picker's Download: fetches ffmpeg at once (the click is the consent); the picker
+    /// shows its actions when it is in.
+    func downloadConvertTools() {
+        if tools.phase == .hidden { tools.offer(.convert) }
+        tools.accept()
+    }
 
     /// The picker's choice: the dropped files converted, once; the picker closes.
     func choosePendingConvert(_ action: ConvertAction) {

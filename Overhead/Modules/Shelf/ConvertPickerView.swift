@@ -17,7 +17,9 @@ struct ConvertPicker: View {
             highlight: module.pendingConvertHighlight,
             notes: module.pendingConvertNotes,
             choose: { module.choosePendingConvert($0) },
-            cancel: { module.cancelPendingConvert() }
+            cancel: { module.cancelPendingConvert() },
+            toolOffer: module.convertNeedsTools ? ConvertToolOffer(module.tools) : nil,
+            fetchTools: { module.downloadConvertTools() }
         )
         .shelfMorph(ShelfMorph.convert, in: morph)
     }
@@ -31,6 +33,9 @@ struct ConvertPickerFace: View {
     let notes: [String]
     let choose: (ConvertAction) -> Void
     let cancel: () -> Void
+    /// In place of the ffmpeg note: the offer to fetch it, its progress or why it failed.
+    var toolOffer: ConvertToolOffer? = nil
+    var fetchTools: () -> Void = {}
 
     static func heading(for files: [URL]) -> String {
         files.count == 1 ? "Convert \(files[0].lastPathComponent)" : "Convert \(files.count) files"
@@ -61,7 +66,21 @@ struct ConvertPickerFace: View {
                         .accessibilityHint(action == highlight ? "Last used for this type" : "")
                 }
             }
-            if let note = notes.first {
+            if let toolOffer {
+                HStack(spacing: 8) {
+                    Label(toolOffer.note, systemImage: ShelfSymbols.note)
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .help(toolOffer.note)
+                    Spacer(minLength: 8)
+                    if let button = toolOffer.button {
+                        PickerButton(title: button, primary: false, action: fetchTools)
+                            .fixedSize()
+                    }
+                }
+            } else if let note = notes.first {
                 Label(note, systemImage: ShelfSymbols.note)
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
@@ -135,6 +154,29 @@ extension View {
             matchedGeometryEffect(id: id, in: namespace)
         } else {
             self
+        }
+    }
+}
+
+/// The picker's line about ffmpeg when Overhead can fetch it.
+struct ConvertToolOffer: Equatable {
+    var note: String
+    /// nil while it downloads.
+    var button: String?
+
+    @MainActor
+    init(_ tools: ToolSetup) {
+        switch tools.phase {
+        case let .downloading(fraction):
+            note = "\(tools.progressText) \u{00B7} \(ShelfModule.percent(fraction))"
+            button = nil
+        case let .failed(message):
+            note = message
+            button = "Try again"
+        default:
+            note = "Video and audio need ffmpeg, a free tool"
+            // The click is the consent: when a download's offer is pending, it fetches yt-dlp too.
+            button = tools.phase == .offered && tools.need == .download ? "Download yt-dlp and ffmpeg" : "Download ffmpeg"
         }
     }
 }

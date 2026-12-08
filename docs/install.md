@@ -6,6 +6,38 @@ account), so macOS asks you once to allow it. This guide walks through every ste
 **You need:** a Mac with Apple silicon, macOS 26 (Tahoe) or later. Overhead is made for MacBooks
 with a notch.
 
+## Option A: one line in Terminal
+
+Open **Terminal** (Applications > Utilities) and paste:
+
+```sh
+curl -fsSL https://overhead.artsch.dev/install.sh | bash
+```
+
+It installs the latest Overhead into Applications, then asks before each optional step: the
+download tools (yt-dlp with deno, ffmpeg and ffprobe, about 133 MB, into Overhead's own folder,
+no Homebrew needed), connecting Claude Code and Codex (it shows the hooks first and backs up your settings),
+and a walk through the permissions, opening each System Settings pane. A copy installed this way
+skips the Open Anyway step below: macOS only checks apps downloaded by a browser.
+
+**Read it first.** Piping a script into `bash` runs it as you. The installer is short and every
+step says what it does before it runs: [scripts/install.sh](https://github.com/tlqqqqqi/overhead/blob/main/scripts/install.sh).
+To read it before running it:
+
+```sh
+curl -fsSL https://overhead.artsch.dev/install.sh -o install.sh
+less install.sh
+bash install.sh
+```
+
+Options: `--yes` (no questions, optional steps skipped), `--tools`, `--agents`, `--no-tools`,
+`--no-agents`, `--uninstall` (with `--purge` to remove your data too), `--uninstall-hooks`. Pass
+them after `bash -s --`, for example `curl -fsSL https://overhead.artsch.dev/install.sh | bash -s -- --uninstall`.
+
+Then go on with [Meet the notch](#4-meet-the-notch).
+
+## Option B: the disk image
+
 ## 1. Download
 
 1. Open the [latest release](https://github.com/tlqqqqqi/overhead/releases/latest).
@@ -68,7 +100,17 @@ and opens the right System Settings pane. All are optional.
 ## 6. Downloads and conversion: install yt-dlp and ffmpeg
 
 Downloading video, music and transcripts from a link, and converting video and audio, use two free
-command-line tools. Overhead finds them where Homebrew installs them.
+command-line tools, yt-dlp and ffmpeg (with its ffprobe).
+
+The first time a download or conversion needs them, the Shelf offers to fetch them: click
+**Download**. Overhead downloads fixed builds (yt-dlp's own `yt-dlp_macos`; deno, which yt-dlp
+needs for YouTube, from deno's releases; ffmpeg and ffprobe for Apple silicon from
+ffmpeg.martin-riedl.de), checks each one's SHA-256 and, for deno and ffmpeg, its maker's signature,
+and keeps them in `~/Library/Application Support/Overhead/bin`. It updates its own yt-dlp once a day
+at most. The one-line installer (Option A) can fetch the same builds. Settings > Shelf shows where
+each tool comes from and its version.
+
+Prefer Homebrew? Overhead also finds the tools where Homebrew installs them:
 
 1. If you do not have Homebrew, install it from [brew.sh](https://brew.sh) (one command in Terminal).
 2. In Terminal, run:
@@ -88,7 +130,8 @@ Everything else in Overhead works without them.
 ## 7. Agents: connect Claude Code and Codex (optional)
 
 Overhead shows agent sessions and lets you Allow or Deny a command from the notch. It talks to the
-agents through two small shell scripts that ship inside the app.
+agents through two small shell scripts that ship inside the app. The one-line installer (Option A)
+does the steps below for you; `--uninstall-hooks` takes them out again.
 
 1. Copy the scripts to a fixed place (so app updates never break the path). In Terminal:
 
@@ -133,10 +176,17 @@ agent shows its usual prompt in the terminal.
 
 ## Updating
 
+Installed with the one line: run it again. It quits Overhead, replaces it and asks the optional
+questions again (answer no to keep what you have; hooks are never added twice).
+
 Download the new `Overhead.dmg` and drag Overhead onto Applications again; choose **Replace**. Your
 settings and shelf stay. macOS may ask you to allow the new version once, as in step 3.
 
 ## Uninstalling
+
+With the installer: `curl -fsSL https://overhead.artsch.dev/install.sh | bash -s -- --uninstall`
+removes the app, `~/Library/Application Support/Overhead/bin` and the agent hooks, and keeps your
+settings and shelf (`--uninstall --purge` removes those too). By hand:
 
 1. Quit Overhead: open the panel, click the gear, then **Quit Overhead**.
 2. Drag **Overhead** from Applications to the Trash.
@@ -162,7 +212,9 @@ A build you make yourself is not quarantined, so step 3 does not apply.
 
 - **No Open Anyway button:** try to open Overhead again, then look within the hour. On a Mac managed
   by an organisation the button may be hidden by its settings.
-- **Downloads fail with "yt-dlp not found":** run `brew install yt-dlp ffmpeg` (step 6).
-- **A video site refuses:** run `brew upgrade yt-dlp`.
+- **Downloads fail with "yt-dlp not found":** click **Download** on the Shelf's card, or run
+  `brew install yt-dlp ffmpeg` (step 6).
+- **A video site refuses:** Overhead updates its own yt-dlp daily; for Homebrew's, run
+  `brew upgrade yt-dlp`.
 - **Agents show nothing:** check that the scripts exist in
   `~/Library/Application Support/Overhead/bin` and that the hooks point there (step 7).

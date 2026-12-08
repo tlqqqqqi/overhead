@@ -104,6 +104,7 @@ struct ShelfView: View {
         .onDisappear { module.pointerOnShelf(false) }
         .animation(ShelfMotion.content(reduced: reduceMotion), value: module.downloads.cards.map(\.id))
         .animation(ShelfMotion.content(reduced: reduceMotion), value: module.linkOffer)
+        .animation(ShelfMotion.content(reduced: reduceMotion), value: module.tools.isShown)
         .animation(ShelfMotion.content(reduced: reduceMotion), value: module.conversions.board.jobs.map(\.id))
         .overlay(alignment: peekAlignment) {
             if let peek, let item = module.items.first(where: { $0.id == peekItem }) {
@@ -176,7 +177,7 @@ struct ShelfView: View {
     }
 }
 
-/// The link card, each conversion, then each download card, with a playlist's queued videos
+/// The tools offer, the link card, each conversion, then each download card, with a playlist's queued videos
 /// as one row.
 struct CardList: View {
     let module: ShelfModule
@@ -185,6 +186,10 @@ struct CardList: View {
 
     var body: some View {
         VStack(spacing: 8) {
+            if module.tools.isShown {
+                ToolOfferCard(tools: module.tools)
+                    .transition(ShelfMotion.tile(reduced: reduceMotion))
+            }
             if let offer = module.linkOffer {
                 LinkOfferCard(module: module, offer: offer)
                     .transition(ShelfMotion.tile(reduced: reduceMotion))

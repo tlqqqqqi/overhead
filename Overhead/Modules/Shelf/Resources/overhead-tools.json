@@ -1,0 +1,38 @@
+{
+  "tools": [
+    {
+      "name": "yt-dlp",
+      "version": "2026.12.06",
+      "url": "https://github.com/yt-dlp/yt-dlp/releases/download/2026.12.06/yt-dlp_macos",
+      "sha256": "4cc85940e10e5d7f8705d1461dba87fda6d9f703fc3ea3de978349c4492c1417",
+      "size": 37491008
+    },
+    {
+      "name": "deno",
+      "version": "2.9.8",
+      "url": "https://github.com/denoland/deno/releases/download/v2.9.8/deno-aarch64-apple-darwin.zip",
+      "sha256": "9f0bf660393da2eaff044cdc7444cb08c73f235849b61d224d825a194ce7c98e",
+      "size": 38770795,
+      "zipMember": "deno",
+      "teamID": "2H4KBF436B"
+    },
+    {
+      "name": "ffmpeg",
+      "version": "9.1",
+      "url": "https://ffmpeg.martin-riedl.de/download/macos/arm64/1795207104_9.1/ffmpeg.zip",
+      "sha256": "1f66e9a690a7f1c9e60b012379f8869c11818d1797f45b21dbb2f2564ba61ae1",
+      "size": 28623086,
+      "zipMember": "ffmpeg",
+      "teamID": "KU3N25YGLU"
+    },
+    {
+      "name": "ffprobe",
+      "version": "9.1",
+      "url": "https://ffmpeg.martin-riedl.de/download/macos/arm64/1795207104_9.1/ffprobe.zip",
+      "sha256": "6ef2df5f575042923a28537ab37adf936f28bf3e7b85de23a1447ed447ec1dbd",
+      "size": 28541295,
+      "zipMember": "ffprobe",
+      "teamID": "KU3N25YGLU"
+    }
+  ]
+}

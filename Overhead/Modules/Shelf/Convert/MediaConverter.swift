@@ -24,8 +24,8 @@ struct FFmpegTools: Equatable, Sendable {
     var ffprobe: URL
 }
 
-/// Finds Homebrew's ffmpeg and ffprobe on their own (not through yt-dlp): a GUI app's PATH
-/// lacks Homebrew, so the usual folders are searched directly.
+/// Finds ffmpeg and ffprobe on their own (not through yt-dlp), Overhead's own copies before
+/// Homebrew's: a GUI app's PATH has neither folder, so they are searched directly.
 enum FFmpegLocator {
     static func locate(
         in folders: [String] = ToolLocator.searchPaths,
@@ -83,7 +83,7 @@ enum FFmpegCommand {
     }
 }
 
-/// Media through Homebrew's ffmpeg: the duration from ffprobe, then ffmpeg with `-progress`
+/// Media through ffmpeg: the duration from ffprobe, then ffmpeg with `-progress`
 /// on stdout for a measurable fraction. Cancelling the task stops ffmpeg.
 struct FFmpegConverter: MediaConverting {
     var runner: any ProcessRunning = SystemProcessRunner()

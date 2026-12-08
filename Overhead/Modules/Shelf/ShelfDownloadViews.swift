@@ -395,14 +395,28 @@ struct DownloadOptionsRow: View {
 
     /// "2160p 4K · MP4", "1080p HD · MP4", "720p · MP4": every height ends as an MP4 (a VP9
     /// one is converted); the ready-made file is "MP4"; a ceiling reads "Up to 1080p HD · MP4".
-    static func label(_ quality: DownloadOptions.Quality, formats: VideoFormats?, isCeiling: Bool = false) -> String {
+    /// `compact` 1 drops " · MP4", 2 also the HD/4K badge, for a row that does not fit.
+    static func label(
+        _ quality: DownloadOptions.Quality, formats: VideoFormats?, isCeiling: Bool = false, compact: Int = 0
+    ) -> String {
         var text = isCeiling && quality != .auto ? "Up to \(quality.title)" : quality.title
-        if let badge = quality.badge { text += " \(badge)" }
-        if case .height = quality { text += " \u{00B7} MP4" }
+        if compact < 2, let badge = quality.badge { text += " \(badge)" }
+        if compact < 1, case .height = quality { text += " \u{00B7} MP4" }
         return text
     }
 
+    /// The fullest labels that fit the card's width.
     var body: some View {
+        ViewThatFits(in: .horizontal) {
+            row(compact: 0)
+            row(compact: 1)
+            row(compact: 2)
+        }
+        .controlSize(.small)
+        .frame(height: 20)
+    }
+
+    private func row(compact: Int) -> some View {
         HStack(spacing: 12) {
             if !audioOnly {
                 Picker("Download", selection: $options.kind) {
@@ -418,7 +432,7 @@ struct DownloadOptionsRow: View {
                 Picker("Quality", selection: $options.quality) {
                     // The remembered height stays selectable until the run answers.
                     ForEach(choices.contains(options.quality) ? choices : choices + [options.quality], id: \.self) {
-                        Text(Self.label($0, formats: formats, isCeiling: isCeiling)).tag($0)
+                        Text(Self.label($0, formats: formats, isCeiling: isCeiling, compact: compact)).tag($0)
                     }
                 }
                 .pickerStyle(.menu)
@@ -462,8 +476,6 @@ struct DownloadOptionsRow: View {
             }
             Spacer(minLength: 0)
         }
-        .controlSize(.small)
-        .frame(height: 20)
     }
 }
 
