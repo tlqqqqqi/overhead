@@ -21,9 +21,7 @@
 
 </div>
 
-<p align="center">
-  <img src="media/overhead.webp" alt="A tour of Overhead: agents, pocket, system, connection, downloads, Home, convert and customization" width="860">
-</p>
+https://github.com/user-attachments/assets/3a074e97-74a6-4dd1-9cad-26e53ddd0c60
 
 Overhead turns the notch into a small, quiet control surface. At rest it hugs the camera; live
 things (a song, a timer, an agent waiting for you) sit in the "shoulders" beside it; hover and a
