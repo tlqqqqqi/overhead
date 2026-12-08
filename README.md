@@ -22,7 +22,7 @@
 </div>
 
 <p align="center">
-  <img src="media/overhead.gif" alt="Overhead opening from the notch" width="720">
+  <img src="media/overhead.webp" alt="Overhead opening from the notch" width="860">
 </p>
 
 Overhead turns the notch into a small, quiet control surface. At rest it hugs the camera; live
