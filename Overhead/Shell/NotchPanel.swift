@@ -29,7 +29,7 @@ final class NotchPanel: NSPanel, NotchPanelHosting {
         isReleasedWhenClosed = false
         appearance = NSAppearance(named: .darkAqua)
 
-        let host = NSHostingView(rootView: rootView)
+        let host = PanelHostingView(rootView: rootView)
         host.sizingOptions = []
         contentView = host
         NotificationCenter.default.addObserver(
@@ -161,4 +161,12 @@ final class ShellRuntime {
     static var isRunningTests: Bool {
         ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
     }
+}
+
+/// The panel's SwiftUI host. The panel is never the active window, so every click on it is a
+/// first click, which AppKit passes on only to views that accept it (NSView.acceptsFirstMouse
+/// is false by default). SwiftUI's own controls take it anyway, but on macOS 26 its gestures
+/// do not: the pill's tabs (a press gesture, for click, long press and drag) stayed dead there.
+final class PanelHostingView<Content: View>: NSHostingView<Content> {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
