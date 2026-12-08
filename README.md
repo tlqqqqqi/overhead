@@ -21,7 +21,9 @@
 
 </div>
 
-https://github.com/user-attachments/assets/3a074e97-74a6-4dd1-9cad-26e53ddd0c60
+<p align="center">
+  <a href="https://overhead.artsch.dev/tour.mp4"><img src="media/tour-poster.png" alt="Watch the 30-second tour of Overhead" width="860"></a>
+</p>
 
 Overhead turns the notch into a small, quiet control surface. At rest it hugs the camera; live
 things (a song, a timer, an agent waiting for you) sit in the "shoulders" beside it; hover and a
