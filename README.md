@@ -57,13 +57,22 @@ global shortcut (Option-Space by default) opens the panel from the keyboard.
 
 ## Install
 
+In Terminal, one line (it asks before each optional step and skips macOS's "Open Anyway" check):
+
+```sh
+curl -fsSL https://overhead.artsch.dev/install.sh | bash
+```
+
+Or with the disk image:
+
 1. Download `Overhead.dmg` from the [latest release](https://github.com/tlqqqqqi/overhead/releases/latest).
 2. Drag Overhead into Applications.
 3. Overhead is not notarized, so the first time macOS asks you to allow it in
-   System Settings > Privacy & Security > Open Anyway.
+   System Settings > Privacy & Security > Open Anyway. Or run once in Terminal:
+   `xattr -dr com.apple.quarantine /Applications/Overhead.app`
 
 The full walkthrough, including yt-dlp and ffmpeg for downloads and conversion and connecting
-Claude Code and Codex, is in [docs/install.md](docs/install.md). A one-line installer is coming.
+Claude Code and Codex, is in [docs/install.md](docs/install.md).
 
 Requires a Mac with Apple silicon and macOS 26 (Tahoe) or later; made for MacBooks with a notch.
 

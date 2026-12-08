@@ -65,6 +65,13 @@ internet the first time it opens, wherever it is.
    stays there for about an hour after step 1; if it is gone, do step 1 again.
 5. Enter your Mac's login password and click **OK**, then click **Open** if macOS asks once more.
 
+Or, instead of steps 2-5, one command in Terminal after Overhead is in Applications. It removes the
+"downloaded from the internet" mark that makes macOS ask:
+
+```sh
+xattr -dr com.apple.quarantine /Applications/Overhead.app
+```
+
 From now on Overhead opens like any other app. Apple's own guide:
 [Open a Mac app from an unknown developer](https://support.apple.com/guide/mac-help/open-a-mac-app-from-an-unidentified-developer-mh40616/mac).
 
