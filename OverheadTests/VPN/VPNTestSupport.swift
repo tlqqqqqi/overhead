@@ -218,11 +218,15 @@ struct VPNModuleRig {
 
 @MainActor
 /// Waits on the clock, not a count of yields (#28): under the full suite's load 2,000 yields
-/// passed before a loop sleeping 5 ms between polls had moved on.
-func spinVPN(until condition: () async -> Bool) async {
+/// passed before a loop sleeping 5 ms between polls had moved on. The clock alone is not
+/// enough either (#48): when other tests hold the main actor past the deadline, the awaited
+/// work has had no turn yet, so the wait also takes at least `minimumSteps` turns of its own.
+func spinVPN(minimumSteps: Int = 500, until condition: () async -> Bool) async {
     let deadline = Date().addingTimeInterval(30)
-    while Date() < deadline {
+    var steps = 0
+    while Date() < deadline || steps < minimumSteps {
         if await condition() { return }
+        steps += 1
         await Task.yield()
         try? await Task.sleep(for: .milliseconds(1))
     }
