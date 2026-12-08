@@ -1,0 +1,25 @@
+{
+  "fill" : "automatic",
+  "groups" : [
+    {
+      "name" : "Artwork",
+      "layers" : [
+        {
+          "image-name" : "icon.png",
+          "name" : "Artwork",
+          "glass" : false
+        }
+      ],
+      "shadow" : {
+        "kind" : "none",
+        "opacity" : 0
+      },
+      "specular" : false
+    }
+  ],
+  "supported-platforms" : {
+    "squares" : [
+      "macOS"
+    ]
+  }
+}

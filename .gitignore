@@ -1,0 +1,15 @@
+# local signing and secrets
+*.local
+.env
+.env.*
+*.p12
+*.mobileprovision
+# xcode
+build/
+DerivedData/
+*.xcuserstate
+xcuserdata/
+*.xcscmblueprint
+.swiftpm/
+# macOS
+.DS_Store

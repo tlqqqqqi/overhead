@@ -1,0 +1,32 @@
+# Overhead - product
+
+Goal: a notch app that feels like NotchNook Pro (spring animations, Liquid Glass, compact idle
+state around the camera, panel on hover, live "shoulders" beside the camera), with our own design.
+Native Xcode project, Swift + SwiftUI inside an AppKit panel, macOS 26+. Each feature is a separate module
+behind one shared interface.
+
+## Modules
+
+| # | Module | What you get | Hard part |
+|---|---|---|---|
+| 1 | Notch shell | One clear panel fitted to the notch; hover opens a 600 x 200 body with a spring; a clear-glass pill under it switches sections; live features sit in the shoulders beside the camera (one owns both, two split them) and a third in an island right of the notch; short peeks announce events; alerts leave a warning dot in a shoulder; hovering a shoulder reveals one action in place (music: play/pause) without opening the panel or taking focus; every Space and full screen | Notch geometry, window level, click-through, the feel of the animation |
+| 2 | Music | Artwork, title, controls, progress, live visualizer; artwork + waveform shoulders while playing (the boring.notch experience, our design) | Now Playing is restricted since macOS 15.4: use mediaremote-adapter, fall back to Spotify control |
+| 3 | Agent approvals | "Claude wants to run X" with Allow / Deny, which agent and worktree, a queue of waiting agents; Codex later | Bridge from Claude Code (hooks) to the app; check current docs first |
+| 4 | System stats | CPU per core, GPU, memory pressure and swap, top apps, network up/down and per-app, disk space and I/O, battery and health, sensors and fans, alerts | Sensors/temperatures need private IOKit/SMC access |
+| 5 | Connection (VPN) | Connection status, which client, uptime, up/down speed, session traffic, on/off, a "VPN dropped" alert, the Mac's TCP connections per app with Drop and Drop all (cuts an app's sockets without quitting or blocking it); any macOS VPN client. No server switching or ping | Drive the clients from outside through SystemConfiguration (status, statistics, start/stop of the system VPN service) |
+| 6 | Calendar + tasks | Apple Calendar events and Apple Reminders tasks on one page: the day's agenda and the month, an expanded view with an undated-tasks list, a Home widget, quick add, edit and delete (with undo) inside the notch, two meeting reminders (10 min before and at the start) with Join, and a task run on the Timer | EventKit permission (calendar and reminders access); works on any Mac with no extra app |
+| 7 | File shelf | Drop files on the notch, drag out, AirDrop, expiry; dragging a file shows three drop tiles - Files Tray, AirDrop, Convert; Convert offers 2-4 actions for the type (Office to PDF through the installed Office apps, HEIC/PNG/JPG, PDF merge/split/shrink, video and audio through ffmpeg), the last choice highlighted, Office files exported at once; Compress, Zip and Unzip on selected shelf files and a peek inside a zip on hover; every result saved to ~/Downloads and linked on the shelf, with a card, a shoulder ring and a finish peek; video downloads by link (yt-dlp: YouTube, Instagram, TikTok, Rutube and more), YouTube playlists into ~/Downloads/<playlist>; Pinterest pins by link (a pin or pin.it link): videos, pictures, GIFs, idea pins and carousels saved natively as `<title> - <pin id>[ - NN]`, every file of a pin on the shelf, yt-dlp as the fallback; Recent downloads as its own screen; Shake-to-Pocket: a sideways shake while dragging files anywhere opens a small floating pocket under the pointer that holds them (drag back out, Files Tray, AirDrop, Convert; (_) folds it to a pill, (x) closes it and forgets the files), switch `shelf.pocket`; paste and drag text or pictures in: with the pointer on the Shelf tab or over the open Pocket, Cmd-V adds the clipboard with no click (text as a .txt named by its first words, rich text flattened, a picture or screenshot as a PNG, copied files as copies, a lone web link as the download card), and selected text or a picture dragged from any app lands on Files Tray, the Shelf or the Pocket the same way; these files live under the Shelf's storage and go when removed, closed or expired | Drag and drop; safe unzip; driving Office apps; NotchDrop (MIT) as reference |
+| 8 | Timer | Pomodoro with a progress ring in the shoulder | State handling |
+| 9 | Settings | A dark Settings window in Overhead's look (gear button in the open panel, relaunching Overhead, Cmd-,): General (launch at login, motion preset Lively, Calm, Snappy or Bouncy with a looping preview), Home & Tabs (order and hide, Home pinned), Notch & Notices (live priority order with Reset, one switch per notice with a looping demo), a page per module with its small values and a "Not in use" mark (a module whose tab, widgets and notices are all off stops its optional work), and Permissions (passive status per permission, Open to its pane). A long press on the section pill starts a shaky edit mode in the panel: (x), drag and + for tabs and Home widgets. Global shortcuts: Settings > Shortcuts sets a panel toggle (Option-Space by default) and one per tab, shown as key caps; no permission needed. | Gating every notice at delivery; owed work (a countdown, an alarm) surviving Not in use; probing permissions without prompting |
+| 10 | Weather | A Weather tab and a Home widget: the temperature, the condition, feels like, wind, UV, humidity, today's high and low and precipitation chance, a one-line day summary, tomorrow's high and low, the next sunrise and sunset, and an Hours | Days switch beside a strip that scrolls sideways through the next 48 hours or 10 days with their rain chance, in a compact 520 x 240 tab; the Mac's location shown by name (MapKit reverse geocoding), or a city typed in Settings (also the fallback when location access is off); refreshed every 20 min while in use, on wake and on a move, the last report kept for a relaunch | WeatherKit needs the paid developer program: Open-Meteo instead (free, no key) | 1 evening |
+
+Not doing: standalone to-dos (tasks come from an existing app: Apple Reminders).
+
+## References (behaviour and feel only)
+
+- NotchNook Pro - https://lo.cafe/notchnook (target feel)
+- boring.notch - https://github.com/TheBoredTeam/boring.notch (GPL-3; music experience; do not copy code)
+- NotchDrop - https://github.com/Lakr233/NotchDrop (MIT; file shelf)
+- DynamicNotchKit - https://github.com/mrkai77/DynamicNotchKit (MIT; notch window)
+- mediaremote-adapter - https://github.com/ungive/mediaremote-adapter (Now Playing on 15.4+)
+

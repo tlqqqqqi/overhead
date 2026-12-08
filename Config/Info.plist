@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>NSCalendarsFullAccessUsageDescription</key>
+	<string>Overhead shows your day and month in the notch, adds events you create there and reminds you before meetings.</string>
+	<key>NSRemindersFullAccessUsageDescription</key>
+	<string>Overhead shows your tasks next to your calendar, ticks them off and adds tasks you create in the notch.</string>
+</dict>
+</plist>

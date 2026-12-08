@@ -1,0 +1,168 @@
+# Installing Overhead
+
+Overhead is free and open source. It is not notarized by Apple (that needs a paid Apple Developer
+account), so macOS asks you once to allow it. This guide walks through every step.
+
+**You need:** a Mac with Apple silicon, macOS 26 (Tahoe) or later. Overhead is made for MacBooks
+with a notch.
+
+## 1. Download
+
+1. Open the [latest release](https://github.com/tlqqqqqi/overhead/releases/latest).
+2. Under **Assets**, click `Overhead.dmg`. It goes to your Downloads folder.
+
+## 2. Move Overhead into Applications
+
+1. Double-click `Overhead.dmg` in Downloads. A window opens with the Overhead icon and an
+   Applications folder.
+2. Drag the **Overhead** icon onto the **Applications** folder.
+3. Close the window, then eject the disk: in Finder's sidebar, click the eject button next to
+   **Overhead**.
+
+Run Overhead from Applications, not from the disk image or Downloads.
+
+## 3. Open it the first time
+
+Moving the app into Applications does not skip this step: macOS checks every app downloaded from the
+internet the first time it opens, wherever it is.
+
+1. Open **Applications** and double-click **Overhead**.
+2. macOS says it cannot check Overhead for malicious software. Click **Done** (not Move to Trash).
+3. Open **System Settings** > **Privacy & Security**.
+4. Scroll down to **Security**. Next to the message about Overhead, click **Open Anyway**. The button
+   stays there for about an hour after step 1; if it is gone, do step 1 again.
+5. Enter your Mac's login password and click **OK**, then click **Open** if macOS asks once more.
+
+From now on Overhead opens like any other app. Apple's own guide:
+[Open a Mac app from an unknown developer](https://support.apple.com/guide/mac-help/open-a-mac-app-from-an-unidentified-developer-mh40616/mac).
+
+Prefer not to allow an app macOS could not check? Build it yourself from the source instead
+(see [Build from source](#build-from-source)); every line is in this repository.
+
+## 4. Meet the notch
+
+Overhead has no Dock icon and no window. It lives in the notch:
+
+- **Hover the notch** to open the panel. Move the pointer away to close it.
+- Switch sections in the glass pill under the panel.
+- **Option-Space** opens and closes the panel from the keyboard (change it in Settings > Shortcuts).
+- Open **Settings** with the gear button in the open panel, or **Cmd-,** while the panel is open.
+- Turn on **Launch at login** in Settings > General so Overhead starts with your Mac.
+
+## 5. Allow what you use
+
+Overhead asks for a permission only when a feature needs it. Settings > Permissions shows each one
+and opens the right System Settings pane. All are optional.
+
+| Permission | Used for |
+|---|---|
+| Calendars, Reminders | Calendar and tasks: your agenda, the month, adding and ticking off tasks |
+| Location | Weather where your Mac is (or type a city in Settings instead) |
+| Bluetooth | The notice when headphones connect, with their battery |
+| Automation: Spotify, QuickTime Player | Showing and controlling what they play |
+| Automation: Word, Excel, PowerPoint, Pages, Numbers, Keynote | Convert to PDF on the Shelf |
+| Full Disk Access | Focus notices, and downloads that need your browser's sign-in (cookies) |
+| Paste from Other Apps | Noticing a copied video link without a click |
+| Accessibility | Only if you turn on Overhead's own volume and brightness keys (off by default) |
+
+## 6. Downloads and conversion: install yt-dlp and ffmpeg
+
+Downloading video, music and transcripts from a link, and converting video and audio, use two free
+command-line tools. Overhead finds them where Homebrew installs them.
+
+1. If you do not have Homebrew, install it from [brew.sh](https://brew.sh) (one command in Terminal).
+2. In Terminal, run:
+
+   ```sh
+   brew install yt-dlp ffmpeg
+   ```
+
+3. Keep yt-dlp current; sites change often and old versions stop working:
+
+   ```sh
+   brew upgrade yt-dlp
+   ```
+
+Everything else in Overhead works without them.
+
+## 7. Agents: connect Claude Code and Codex (optional)
+
+Overhead shows agent sessions and lets you Allow or Deny a command from the notch. It talks to the
+agents through two small shell scripts that ship inside the app.
+
+1. Copy the scripts to a fixed place (so app updates never break the path). In Terminal:
+
+   ```sh
+   mkdir -p "$HOME/Library/Application Support/Overhead/bin"
+   cp /Applications/Overhead.app/Contents/Resources/overhead-bridge.sh \
+      /Applications/Overhead.app/Contents/Resources/overhead-statusline.sh \
+      "$HOME/Library/Application Support/Overhead/bin/"
+   ```
+
+2. **Claude Code:** add these hooks to `~/.claude/settings.json` (merge them into an existing
+   `"hooks"` block if you have one):
+
+   ```json
+   {
+     "hooks": {
+       "PermissionRequest": [{ "matcher": "*", "hooks": [{ "type": "command", "timeout": 120,
+         "command": "/bin/sh \"$HOME/Library/Application Support/Overhead/bin/overhead-bridge.sh\" permission claude" }] }],
+       "PreToolUse": [{ "matcher": "*", "hooks": [{ "type": "command", "async": true,
+         "command": "/bin/sh \"$HOME/Library/Application Support/Overhead/bin/overhead-bridge.sh\" event claude" }] }],
+       "PostToolUse": [{ "matcher": "*", "hooks": [{ "type": "command", "async": true,
+         "command": "/bin/sh \"$HOME/Library/Application Support/Overhead/bin/overhead-bridge.sh\" event claude" }] }],
+       "UserPromptSubmit": [{ "hooks": [{ "type": "command", "async": true,
+         "command": "/bin/sh \"$HOME/Library/Application Support/Overhead/bin/overhead-bridge.sh\" event claude" }] }],
+       "SubagentStart": [{ "hooks": [{ "type": "command", "async": true,
+         "command": "/bin/sh \"$HOME/Library/Application Support/Overhead/bin/overhead-bridge.sh\" event claude" }] }],
+       "SubagentStop": [{ "hooks": [{ "type": "command", "async": true,
+         "command": "/bin/sh \"$HOME/Library/Application Support/Overhead/bin/overhead-bridge.sh\" event claude" }] }],
+       "Stop": [{ "hooks": [{ "type": "command", "async": true,
+         "command": "/bin/sh \"$HOME/Library/Application Support/Overhead/bin/overhead-bridge.sh\" event claude" }] }],
+       "SessionEnd": [{ "hooks": [{ "type": "command", "async": true,
+         "command": "/bin/sh \"$HOME/Library/Application Support/Overhead/bin/overhead-bridge.sh\" event claude" }] }]
+     }
+   }
+   ```
+
+3. **Codex:** add the same entries to `~/.codex/hooks.json`, with `codex` in place of `claude` at the
+   end of each command.
+
+The bridge never allows anything on its own: if Overhead is not running, or you do not answer, the
+agent shows its usual prompt in the terminal.
+
+## Updating
+
+Download the new `Overhead.dmg` and drag Overhead onto Applications again; choose **Replace**. Your
+settings and shelf stay. macOS may ask you to allow the new version once, as in step 3.
+
+## Uninstalling
+
+1. Quit Overhead: open the panel, click the gear, then **Quit Overhead**.
+2. Drag **Overhead** from Applications to the Trash.
+3. Optional, to remove its data too: in Finder press **Cmd-Shift-G**, go to
+   `~/Library/Application Support/Overhead`, and move that folder to the Trash.
+4. If you connected agents, remove the Overhead entries from `~/.claude/settings.json` and
+   `~/.codex/hooks.json`.
+
+## Build from source
+
+Requires Xcode 27 on macOS 26.
+
+```sh
+git clone https://github.com/tlqqqqqi/overhead.git
+cd overhead
+xcodebuild -scheme Overhead -destination 'platform=macOS' -configuration Release -derivedDataPath build build
+cp -R build/Build/Products/Release/Overhead.app /Applications/
+```
+
+A build you make yourself is not quarantined, so step 3 does not apply.
+
+## Something is wrong
+
+- **No Open Anyway button:** try to open Overhead again, then look within the hour. On a Mac managed
+  by an organisation the button may be hidden by its settings.
+- **Downloads fail with "yt-dlp not found":** run `brew install yt-dlp ffmpeg` (step 6).
+- **A video site refuses:** run `brew upgrade yt-dlp`.
+- **Agents show nothing:** check that the scripts exist in
+  `~/Library/Application Support/Overhead/bin` and that the hooks point there (step 7).
