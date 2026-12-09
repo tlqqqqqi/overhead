@@ -145,8 +145,11 @@ function makeHandler(ctx     ) {
         const requestID = str(data.id)
         const sessionID = str(data.sessionID)
         if (!requestID || !sessionID || pending.has(requestID)) return
-        const action = str(data.action) ?? "unknown"
-        const resources = Array.isArray(data.resources) ? data.resources.filter((r)              => typeof r === "string") : []
+        // Both shapes seen in OpenCode's docs: `permission` + `patterns` + `tool.callID` (the v1
+        // schema) and `action` + `resources` + `source.id`.
+        const action = str(data.permission) ?? str(data.action) ?? "unknown"
+        const list = Array.isArray(data.patterns) ? data.patterns : data.resources
+        const resources = Array.isArray(list) ? list.filter((r)              => typeof r === "string") : []
         const metadata = isObject(data.metadata) ? data.metadata : {}
         const name = toolName(action)
         let input      
@@ -169,6 +172,8 @@ function makeHandler(ctx     ) {
         const event       = { ...base(sessionID, "PermissionRequest"), tool_name: name, tool_input: input }
         const source = isObject(data.source) ? data.source : undefined
         if (str(source?.id)) event.tool_use_id = source .id
+        const tool = isObject(data.tool) ? data.tool : undefined
+        if (str(tool?.callID)) event.tool_use_id = tool .callID
         if (str(data.message)) event.reason = data.message
 
         const entry          = { socket: null, done: false, id: crypto.randomBytes(16).toString("hex") }

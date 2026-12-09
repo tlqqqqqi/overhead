@@ -215,6 +215,26 @@ test("permission.asked becomes a permission line with the tool and its command",
     assert.equal(line.event.tool_use_id, "call_9")
 })
 
+test("the documented request shape (permission, patterns, tool.callID) decodes the same", async () => {
+    const server = await fakeServer()
+    const fake = fakeContext()
+    await start(fake)
+    fake.push("permission.asked", {
+        id: "per_3",
+        sessionID: "ses_1",
+        permission: "bash",
+        patterns: ["rm -rf build"],
+        metadata: {},
+        always: [],
+        tool: { messageID: "m2", callID: "call_7" },
+    })
+    await server.waitFor(1)
+    const event = server.lines[0].event
+    assert.equal(event.tool_name, "Bash")
+    assert.deepEqual(event.tool_input, { command: "rm -rf build" })
+    assert.equal(event.tool_use_id, "call_7")
+})
+
 test("an edit permission carries the path", async () => {
     const server = await fakeServer()
     const fake = fakeContext()
