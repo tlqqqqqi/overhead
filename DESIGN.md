@@ -74,6 +74,7 @@ stay gray; the body stays black.
 | Shelf / download | cyan / blue |
 | VPN | teal |
 | Agents: Claude / Codex / approval | orange / blue / calm blue |
+| Agents: omp / OpenCode / Devin / Antigravity / Copilot | pink / yellow / green / cyan / purple |
 | CPU / memory / GPU | green / yellow / purple |
 | Network / disk / battery / temperature | cyan / indigo / mint / pink |
 

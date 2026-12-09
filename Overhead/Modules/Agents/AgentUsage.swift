@@ -250,6 +250,8 @@ struct LiveUsageSource: AgentUsageSource {
         case .codex:
             guard let codex = CodexAppServerReader.locate(custom: codexPath) else { return nil }
             return await CodexAppServerReader(executable: codex).read()
+        case .omp, .opencode, .devin, .antigravity, .copilot:
+            return nil  // usage for the other harnesses is out of scope
         }
     }
 }

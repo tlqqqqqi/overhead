@@ -83,6 +83,8 @@ private final class SocketIO: @unchecked Sendable {
         var source: DispatchSourceRead?
         var buffer = Data()
         var requestId: String?
+        /// The harness that sent the waiting request; only it may cancel the request.
+        var agent: AgentKind?
         var isRead = false
         var isDropped = false
         var isSourceDone = false
@@ -193,7 +195,9 @@ private final class SocketIO: @unchecked Sendable {
                 drop(connection)
             }
         } else if count == 0 || (errno != EAGAIN && errno != EINTR) {
-            if connection.isRead, connection.requestId != nil, count == 0 {
+            // Our plugins never half-close: their end-of-file means the request was let go.
+            let fromPlugin = connection.agent == .omp || connection.agent == .opencode
+            if connection.isRead, connection.requestId != nil, count == 0, !fromPlugin {
                 // The bridge's half-close: stop reading, keep waiting for the answer.
                 connection.source?.cancel()
             } else {
@@ -203,6 +207,12 @@ private final class SocketIO: @unchecked Sendable {
     }
 
     private func handle(_ line: Data, on connection: Connection) {
+        if let cancel = HookMessage.decodeCancel(Data(line)) {
+            // A plugin's request was answered in the harness first: drop its question.
+            drop(connection)
+            if let waiting = pending[cancel.requestId], waiting.agent == cancel.agent { hangUp(waiting) }
+            return
+        }
         guard let message = HookMessage.decode(Data(line)) else {
             drop(connection)
             return
@@ -216,6 +226,7 @@ private final class SocketIO: @unchecked Sendable {
                 return
             }
             connection.requestId = message.requestId
+            connection.agent = message.agent
             pending[message.requestId] = connection
         }
         deliver(.message(message))

@@ -39,6 +39,12 @@ enum ProcessNaming {
         if executable == "codex" {
             return ProcessDisplay(name: agentName("Codex", cwd: cwd), icon: logo(.codex))
         }
+        if executable == "omp" {
+            return ProcessDisplay(name: agentName(AgentKind.omp.name, cwd: cwd), icon: logo(.omp))
+        }
+        if executable == "opencode" {
+            return ProcessDisplay(name: agentName(AgentKind.opencode.name, cwd: cwd), icon: logo(.opencode))
+        }
         let ownName = processName.isEmpty ? executable : processName
         if let appex = appex(in: path) {
             let app = outerApp(in: appex)
@@ -113,10 +119,13 @@ enum ProcessLookup {
     /// The live display of a pid, `name` standing in when its path cannot be read.
     static func display(pid: Int32, name: String, scope: ProcessNaming.Scope) -> ProcessDisplay {
         guard let path = path(of: pid) else { return ProcessNaming.display(path: nil, processName: name, cwd: nil, scope: scope) }
-        let agent = (path as NSString).lastPathComponent
-        // The folder is read only for the agents that are named after it.
-        let needsFolder = path.contains("/claude/versions/") || agent == "claude" || agent == "codex"
-        return ProcessNaming.display(path: path, processName: name, cwd: needsFolder ? workingDirectory(of: pid) : nil, scope: scope)
+        return ProcessNaming.display(path: path, processName: name, cwd: needsFolder(path) ? workingDirectory(of: pid) : nil, scope: scope)
+    }
+
+    /// The folder is read only for the agents that are named after it.
+    static func needsFolder(_ path: String) -> Bool {
+        let executable = (path as NSString).lastPathComponent
+        return path.contains("/claude/versions/") || ["claude", "codex", "omp", "opencode"].contains(executable)
     }
 }
 

@@ -33,6 +33,23 @@ struct ProcessNamingTests {
         #expect(display.icon == .logo(ProviderLogo(.codex).assetName, template: true))
     }
 
+    @Test func ompAndOpenCodeAreNamedAfterTheirFolderWithTheirMarks() {
+        let omp = ProcessNaming.display(path: "/Users/x/.bun/bin/omp", processName: "omp", cwd: "/Users/x/Projects/Atlas", scope: .app)
+        #expect(omp.name == "omp \u{00B7} Atlas")
+        #expect(omp.icon == .logo(ProviderLogo(.omp).assetName, template: ProviderLogo(.omp).tint == .label))
+        let opencode = ProcessNaming.display(path: "/opt/homebrew/bin/opencode", processName: "opencode", cwd: nil, scope: .process)
+        #expect(opencode.name == "OpenCode")
+        #expect(opencode.icon == .logo(ProviderLogo(.opencode).assetName, template: ProviderLogo(.opencode).tint == .label))
+    }
+
+    @Test func theFolderIsReadForEveryAgentNamedAfterIt() {
+        for path in ["/Users/x/.local/share/claude/versions/2.1.337", "/opt/homebrew/bin/claude", "/usr/local/bin/codex",
+                     "/Users/x/.bun/bin/omp", "/opt/homebrew/bin/opencode"] {
+            #expect(ProcessLookup.needsFolder(path), "\(path)")
+        }
+        #expect(!ProcessLookup.needsFolder("/usr/bin/ssh"))
+    }
+
     @Test func aNestedHelperTakesItsOutermostAppsNameAndIconInTheAppScope() {
         let display = ProcessNaming.display(path: Self.helper, processName: "Browsy Helper (Renderer)", cwd: "/", scope: .app)
         #expect(display.name == "Browsy")

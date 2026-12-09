@@ -308,13 +308,13 @@ final class AgentsModule: NotchModule {
         context?.changed()
     }
 
-    /// Reads both agents' usage, unless a read ran in the last minute (or one is running).
+    /// Reads the usage of the kinds that have one, unless a read ran in the last minute (or one is running).
     func refreshUsage(force: Bool = false) async {
         guard !isReadingUsage else { return }
         if !force, let last = lastUsageRead, Date().timeIntervalSince(last) < Self.usageInterval { return }
         isReadingUsage = true
         lastUsageRead = Date()
-        for agent in AgentKind.allCases {
+        for agent in AgentKind.withUsage {
             usage.record(agent, await usageSource.read(agent, codexPath: context?.settings.string(Self.codexPathKey)))
         }
         isReadingUsage = false

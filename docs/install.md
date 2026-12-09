@@ -134,11 +134,22 @@ Prefer Homebrew? Overhead also finds the tools where Homebrew installs them:
 
 Everything else in Overhead works without them.
 
-## 7. Agents: connect Claude Code and Codex (optional)
+## 7. Agents: connect your coding agents (optional)
 
-Overhead shows agent sessions and lets you Allow or Deny a command from the notch. It talks to the
-agents through two small shell scripts that ship inside the app. The one-line installer (Option A)
-does the steps below for you; `--uninstall-hooks` takes them out again.
+Overhead shows agent sessions and lets you Allow or Deny a command from the notch. It works with
+Claude Code, Codex, omp, OpenCode and Devin (they ask in the notch) and with Copilot and
+Antigravity (progress only: they have no hook that asks).
+
+**The easy way:** open Overhead's Settings > Agents and click **Connect** beside each agent you
+use. A preview shows exactly what will be written to that agent's own settings before anything
+changes; a backup of every changed file is kept under
+`~/Library/Application Support/Overhead/backups/`, and **Disconnect** takes out only what Overhead
+added. Agents not found on this Mac are dimmed; "Not tested" marks harnesses wired from their docs
+only.
+
+**By hand (Claude Code and Codex), if you prefer:** the steps below do the same through two small
+shell scripts that ship inside the app. The one-line installer (Option A) also does them for you;
+`--uninstall-hooks` takes them out again.
 
 1. Copy the scripts to a fixed place (so app updates never break the path). In Terminal:
 

@@ -1,14 +1,19 @@
 import Foundation
 import SwiftUI
 
-/// The coding agents Overhead serves.
+/// The coding agents Overhead serves. The raw value is the wire's `agent`.
 enum AgentKind: String, CaseIterable, Sendable {
-    case claude, codex
+    case claude, codex, omp, opencode, devin, antigravity, copilot
 
     var name: String {
         switch self {
         case .claude: "Claude"
         case .codex: "Codex"
+        case .omp: "omp"
+        case .opencode: "OpenCode"
+        case .devin: "Devin"
+        case .antigravity: "Antigravity"
+        case .copilot: "Copilot"
         }
     }
 
@@ -17,21 +22,35 @@ enum AgentKind: String, CaseIterable, Sendable {
         switch self {
         case .claude: Palette.claude
         case .codex: Palette.codex
+        case .omp: Palette.omp
+        case .opencode: Palette.opencode
+        case .devin: Palette.devin
+        case .antigravity: Palette.antigravity
+        case .copilot: Palette.copilot
         }
     }
+
+    /// The kinds whose usage windows Overhead can read: the Usage page and its refresh show only these.
+    static let withUsage: [AgentKind] = [.claude, .codex]
 
     /// SF Symbol for the agent in the shoulders, peeks and the tab.
     var symbol: String {
         switch self {
         case .claude: "sparkle"
         case .codex: "terminal.fill"
+        case .omp: "puzzlepiece.extension.fill"
+        case .opencode: "chevron.left.forwardslash.chevron.right"
+        case .devin: "hexagon.fill"
+        case .antigravity: "arrow.up.circle.fill"
+        case .copilot: "airplane"
         }
     }
 }
 
 /// One hook event as the bridge script delivers it, reduced to what the module shows.
-/// The wire format (one line, written by `overhead-bridge.sh`):
-/// `{"v":1,"mode":"permission"|"event","agent":"claude"|"codex","id":"<32 hex>","pid":N,"event":{...hook JSON...}}`
+/// The wire format (one line, written by `overhead-bridge.sh` or our omp/OpenCode plugins):
+/// `{"v":1,"mode":"permission"|"event","agent":"<AgentKind>","id":"<32 hex>","pid":N,"cwd":"<optional>","event":{...native JSON...}}`
+/// The envelope is checked first; the harness's adapter (HarnessAdapters.swift) reads `event`.
 struct HookMessage: Equatable, Sendable {
     enum Mode: String, Sendable {
         /// A `PermissionRequest`: the bridge waits for `<id> allow` or `<id> deny`.
@@ -46,7 +65,7 @@ struct HookMessage: Equatable, Sendable {
     var requestId: String
     /// The agent's process (the bridge's parent, past a wrapping shell), for liveness.
     var pid: Int32
-    /// `hook_event_name`: PreToolUse, Stop ...
+    /// The event in Claude's vocabulary: PreToolUse, Stop ...
     var event: String
     var sessionId: String
     var cwd: String
@@ -61,7 +80,7 @@ struct HookMessage: Equatable, Sendable {
     var lastReply: String? = nil
     /// The tool's input in full, for the approval card: the whole command, newlines kept.
     var toolDetail: String? = nil
-    /// Bash's `description`: what the command is for, in the agent's words.
+    /// Bash's `description`, or the harness's reason for asking: what the command is for.
     var toolDescription: String? = nil
     /// The Agent tool's `subagent_type`: which subagent the call starts.
     var toolSubagentType: String? = nil
@@ -71,7 +90,8 @@ extension HookMessage {
     /// The longest line accepted from the bridge; a bigger one is dropped unread.
     static let maxLineBytes = 1 << 20
 
-    /// Decodes one wire line. Anything malformed or out of shape is nil: no decision.
+    /// Decodes one wire line: the envelope first, then the harness's own event through its
+    /// adapter. Anything malformed or out of shape is nil: no decision.
     static func decode(_ line: Data) -> HookMessage? {
         guard line.count <= maxLineBytes,
               let root = try? JSONSerialization.jsonObject(with: line) as? [String: Any],
@@ -80,32 +100,44 @@ extension HookMessage {
               let agent = (root["agent"] as? String).flatMap(AgentKind.init(rawValue:)),
               let id = root["id"] as? String, isRequestId(id),
               let pidNumber = root["pid"] as? NSNumber, pidNumber.int32Value > 1,
-              let event = root["event"] as? [String: Any],
-              let name = event["hook_event_name"] as? String, !name.isEmpty,
-              let session = event["session_id"] as? String, !session.isEmpty
+              let native = root["event"] as? [String: Any],
+              let event = HarnessAdapter.adapt(native, agent: agent, mode: mode)
         else { return nil }
-        if mode == .permission, name != "PermissionRequest" { return nil }
-        let toolName = event["tool_name"] as? String
-        let input = event["tool_input"]
+        let toolName = event.toolName
+        let input = event.toolInput
+        let reason = event.reason.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.flatMap { $0.isEmpty ? nil : clip($0, 300) }
         return HookMessage(
             mode: mode,
             agent: agent,
             requestId: id,
             pid: pidNumber.int32Value,
-            event: name,
-            sessionId: session,
-            cwd: event["cwd"] as? String ?? "",
+            event: event.name,
+            sessionId: event.sessionId,
+            cwd: event.cwd ?? root["cwd"] as? String ?? "",
             toolName: toolName,
             toolSummary: toolName.map { summary(tool: $0, input: input) },
-            toolUseId: event["tool_use_id"] as? String,
-            prompt: (event["prompt"] as? String).map { clip($0, 500) },
-            subagentId: event["agent_id"] as? String,
-            subagentType: event["agent_type"] as? String,
-            lastReply: (event["last_assistant_message"] as? String).map { clip($0, 600) },
+            toolUseId: event.toolUseId,
+            prompt: event.prompt.map { clip($0, 500) },
+            subagentId: event.subagentId,
+            subagentType: event.subagentType,
+            lastReply: event.lastReply.map { clip($0, 600) },
             toolDetail: toolName.flatMap { detail(tool: $0, input: input) },
-            toolDescription: toolName.flatMap { description(tool: $0, input: input) },
+            toolDescription: reason ?? toolName.flatMap { description(tool: $0, input: input) },
             toolSubagentType: (input as? [String: Any])?["subagent_type"] as? String
         )
+    }
+
+    /// A plugin's `mode: cancel` line: which harness withdraws which waiting request.
+    /// `{"v":1,"mode":"cancel","agent":"<kind>","id":"<32 hex>","pid":N,"event":{}}`
+    static func decodeCancel(_ line: Data) -> (agent: AgentKind, requestId: String)? {
+        guard line.count <= maxLineBytes,
+              let root = try? JSONSerialization.jsonObject(with: line) as? [String: Any],
+              (root["v"] as? NSNumber)?.intValue == 1,
+              root["mode"] as? String == "cancel",
+              let agent = (root["agent"] as? String).flatMap(AgentKind.init(rawValue:)),
+              let id = root["id"] as? String, isRequestId(id)
+        else { return nil }
+        return (agent, id)
     }
 
     /// 32 lowercase hex characters, as `od -tx1` prints 16 random bytes.

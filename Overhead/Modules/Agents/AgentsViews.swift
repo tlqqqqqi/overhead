@@ -277,7 +277,7 @@ struct AgentsUsagePage: View {
     var body: some View {
         TimelineView(.periodic(from: .now, by: 30)) { context in
             HStack(alignment: .top, spacing: 32) {
-                ForEach(AgentKind.allCases, id: \.self) { agent in
+                ForEach(AgentKind.withUsage, id: \.self) { agent in
                     AgentUsageTile(
                         agent: agent,
                         state: module.usage.state(agent, now: context.date),

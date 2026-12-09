@@ -17,6 +17,11 @@ enum Palette {
     // Agents
     static let claude = Color.orange
     static let codex = Color.blue
+    static let omp = Color.pink
+    static let opencode = Color.yellow
+    static let devin = Color.green
+    static let antigravity = Color.cyan
+    static let copilot = Color.purple
 
     // System metrics
     static let cpu = Color.green
