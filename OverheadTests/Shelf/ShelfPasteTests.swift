@@ -147,6 +147,7 @@ struct DragPayloadTypeTests {
         #expect(DragProbe.carriesPayload([.rtf, .html]))
         #expect(DragProbe.carriesPayload([.tiff]))
         #expect(DragProbe.carriesPayload([.png]))
+        #expect(DragProbe.carriesPayload([NSPasteboard.PasteboardType("public.jpeg")]))
         #expect(!DragProbe.carriesPayload([NSPasteboard.PasteboardType("com.example.private")]))
         #expect(!DragProbe.carriesPayload([]))
     }

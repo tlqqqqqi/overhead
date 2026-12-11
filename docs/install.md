@@ -102,7 +102,7 @@ and opens the right System Settings pane. All are optional.
 | Automation: Word, Excel, PowerPoint, Pages, Numbers, Keynote | Convert to PDF on the Shelf |
 | Full Disk Access | Focus notices, and downloads that need your browser's sign-in (cookies) |
 | Paste from Other Apps | Noticing a copied video link without a click |
-| Accessibility | Only if you turn on Overhead's own volume and brightness keys (off by default) |
+| Accessibility | Only if you turn on "Replace the macOS volume and brightness pop-ups" in Settings (off by default) |
 
 ## 6. Downloads and conversion: install yt-dlp and ffmpeg
 

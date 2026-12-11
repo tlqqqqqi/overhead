@@ -231,7 +231,7 @@ struct LevelModuleTests {
         #expect(!rig.keys.isRunning)
     }
 
-    /// The switch turned off while running stops the tap for good (until a relaunch with it on).
+    /// The switch turned off while running stops the tap for good (until it is turned on again).
     @Test func turningTheSwitchOffStopsTheTapAndTheChecks() {
         let rig = Rig()
         rig.attach()
@@ -430,7 +430,7 @@ struct LevelModuleTests {
             rig.advance(by: LevelModule.retryInterval * 4)
             #expect(rig.keys.starts == 1)
             #expect(rig.scheduler.live.isEmpty)
-            rig.module.takeKeysAgain()
+            rig.module.setTakesKeys(true)
             #expect(rig.keys.isRunning)
             #expect(rig.keys.starts == 2)
             #expect(rig.module.keysStopReason == nil)
@@ -438,7 +438,7 @@ struct LevelModuleTests {
     }
 
     /// A system disable turns the switch off for good: a relaunch (a second module on the same
-    /// defaults) takes no keys until the user turns level.takeKeys on again by hand.
+    /// defaults) takes no keys until the user turns the switch on again.
     @Test func aSystemDisableTurnsTheSwitchOffAcrossARelaunch() {
         for reason in [KeyTapStopReason.timeout, .userInput] {
             let first = Rig()

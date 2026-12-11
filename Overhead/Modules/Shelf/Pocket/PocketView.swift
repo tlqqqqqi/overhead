@@ -193,7 +193,7 @@ private struct PocketHoldArea: View {
                 )
             )
             .contentShape(shape)
-            .modifier(HoldDrop<ShelfDrop>(isLive: isLive, isTargeted: $isTargeted) { model.drop($0) })
+            .modifier(HoldDrop(isLive: isLive, isTargeted: $isTargeted) { model.drop($0) })
             .animation(ShelfMotion.content(reduced: reduceMotion), value: isTargeted)
             .animation(ShelfMotion.removal(reduced: reduceMotion), value: model.entries.map(\.id))
             .accessibilityLabel("Pocket: drop files here")
@@ -256,20 +256,17 @@ private struct PocketHoldArea: View {
     }
 }
 
-/// The hold area's drop destination: readable files go to the pocket, and so do dragged text
-/// and pictures (`ShelfDrop`).
-private struct HoldDrop<Payload: Transferable>: ViewModifier {
+/// The pocket's drop destinations: readable files, and (unless `filesOnly`) dragged text and
+/// pictures.
+private struct HoldDrop: ViewModifier {
     let isLive: Bool
+    var filesOnly = false
     @Binding var isTargeted: Bool
-    let onDrop: ([Payload]) -> Bool
+    let onDrop: ([ShelfDrop]) -> Bool
 
     func body(content: Content) -> some View {
         if isLive {
-            content.dropDestination(for: Payload.self) { urls, _ in
-                onDrop(urls)
-            } isTargeted: {
-                isTargeted = $0
-            }
+            content.shelfDrop(filesOnly: filesOnly, isTargeted: $isTargeted, action: onDrop)
         } else {
             content
         }
@@ -386,12 +383,8 @@ private struct PocketTile: View {
 
     /// Files Tray also takes dragged text and pictures; AirDrop and Convert take files
     /// only, so they do not light up for text.
-    @ViewBuilder private var tileButton: some View {
-        if tile == .filesTray {
-            button.modifier(HoldDrop<ShelfDrop>(isLive: isLive, isTargeted: $isTargeted, onDrop: onDrop))
-        } else {
-            button.modifier(HoldDrop<URL>(isLive: isLive, isTargeted: $isTargeted) { onDrop($0.map(ShelfDrop.url)) })
-        }
+    private var tileButton: some View {
+        button.modifier(HoldDrop(isLive: isLive, filesOnly: tile != .filesTray, isTargeted: $isTargeted, onDrop: onDrop))
     }
 
     private var button: some View {
@@ -427,7 +420,7 @@ private struct PocketPill: View {
         }
         .buttonStyle(.plain)
         .overlay { if isLive { PillMoveArea { model.isCollapsed = false } } }
-        .modifier(HoldDrop<ShelfDrop>(isLive: isLive, isTargeted: $isTargeted) { model.drop($0) })
+        .modifier(HoldDrop(isLive: isLive, isTargeted: $isTargeted) { model.drop($0) })
         .accessibilityLabel("Pocket, \(model.entries.count) held. Expand")
         .help("Click to expand, drag to move")
     }

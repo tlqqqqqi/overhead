@@ -1,5 +1,4 @@
 import AppKit
-import CoreTransferable
 import UniformTypeIdentifiers
 
 /// Something pasted or dropped that is not a file yet: it becomes one on the Shelf or in
@@ -26,9 +25,8 @@ enum PastedContent: Equatable {
 }
 
 /// One dragged item as a drop destination receives it, in order of preference: a URL (files
-/// and web links keep today's path), then an image, then plain text, then rich text. Import
-/// only; the Shelf never drags these out.
-enum ShelfDrop: Transferable, Equatable, Sendable {
+/// and web links keep today's path), then an image, then plain text, then rich text.
+enum ShelfDrop: Equatable, Sendable {
     case url(URL)
     /// Any image format; made a PNG when it is saved.
     case image(Data)
@@ -36,22 +34,33 @@ enum ShelfDrop: Transferable, Equatable, Sendable {
     case rtf(Data)
     case html(Data)
 
-    private struct NotExported: Error {}
+    /// The drags a drop zone takes; the drag watcher opens the notch for the same ones.
+    static let pasteboardTypes: [NSPasteboard.PasteboardType] = [.fileURL, .URL] + imageTypes + [.string, .rtf, .html]
 
-    static var transferRepresentation: some TransferRepresentation {
-        ProxyRepresentation<ShelfDrop, URL>(exporting: { drop in
-            guard case .url(let url) = drop else { throw NotExported() }
-            return url
-        }, importing: { ShelfDrop.url($0) })
-        DataRepresentation(importedContentType: .png) { ShelfDrop.image($0) }
-        DataRepresentation(importedContentType: .tiff) { ShelfDrop.image($0) }
-        DataRepresentation(importedContentType: .image) { ShelfDrop.image($0) }
-        ProxyRepresentation<ShelfDrop, String>(exporting: { drop in
-            guard case .text(let text) = drop else { throw NotExported() }
-            return text
-        }, importing: { ShelfDrop.text($0) })
-        DataRepresentation(importedContentType: .rtf) { ShelfDrop.rtf($0) }
-        DataRepresentation(importedContentType: .html) { ShelfDrop.html($0) }
+    /// PNG and TIFF first, as most apps offer them; then a picture dragged only in its own format.
+    private static let imageTypes: [NSPasteboard.PasteboardType] = [.png, .tiff]
+        + [UTType.jpeg, .heic, .heif, .gif, .webP, .bmp, .image].map { NSPasteboard.PasteboardType($0.identifier) }
+
+    /// What a drag pasteboard carries: every URL when it has any (a picture file stays a file),
+    /// else its picture, else its text.
+    @MainActor
+    static func read(_ pasteboard: NSPasteboard) -> [ShelfDrop] {
+        let urls = (pasteboard.readObjects(forClasses: [NSURL.self], options: nil) as? [URL]) ?? []
+        if !urls.isEmpty { return urls.map(ShelfDrop.url) }
+        for type in imageTypes {
+            if let data = pasteboard.data(forType: type) { return [.image(data)] }
+        }
+        if let text = pasteboard.string(forType: .string) { return [.text(text)] }
+        if let rtf = pasteboard.data(forType: .rtf) { return [.rtf(rtf)] }
+        if let html = pasteboard.data(forType: .html) { return [.html(html)] }
+        return []
+    }
+
+    /// What the drag is, without loading a picture or text; nil when it brings nothing usable.
+    @MainActor
+    static func kind(of pasteboard: NSPasteboard) -> ShelfDropKind? {
+        if pasteboard.canReadObject(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) { return .files }
+        return pasteboard.availableType(from: pasteboardTypes) == nil ? nil : .other
     }
 }
 

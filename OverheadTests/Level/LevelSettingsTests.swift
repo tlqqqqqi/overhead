@@ -6,8 +6,8 @@ import Testing
 @testable import Overhead
 
 /// Volume and brightness in Settings: each strip is a notice; with both off the module
-/// listens to nothing and takes no key; resuming shows no strip. The key-takeover safety switch
-/// stays a UserDefaults key outside the settings document (`defaults write`, issue #13).
+/// listens to nothing and takes no key; resuming shows no strip. The key-takeover switch is
+/// stored as a UserDefaults key outside the settings document.
 @MainActor
 struct LevelSettingsTests {
     let hardware = FakeAudioHardware()
@@ -94,6 +94,81 @@ struct LevelSettingsTests {
         module.attach(shell.context)
         #expect(shell.settings.document.values.isEmpty)
         #expect(backend.object(forKey: LevelModule.takeKeysDefaultsKey) as? Bool == true)
+    }
+
+    /// A Mac where the switch was never set showed the macOS pop-ups and no brightness (#51).
+    @Test func turningTheSwitchOnTakesTheKeysAtOnceAndOffGivesThemBack() {
+        let shell = SettingsRecorder()
+        let module = module(takesKeys: false)
+        module.attach(shell.context)
+        #expect(!keys.isRunning)
+
+        module.setTakesKeys(true)
+        #expect(defaults.bool(forKey: LevelModule.takeKeysDefaultsKey))
+        #expect(module.takeover.isOn)
+        #expect(keys.isRunning)
+        _ = keys.press(.brightnessUp)
+        _ = keys.press(.soundUp)
+        #expect(shell.levels.map(\.kind) == [.brightness, .volume])
+
+        module.setTakesKeys(false)
+        #expect(!defaults.bool(forKey: LevelModule.takeKeysDefaultsKey))
+        #expect(!module.takeover.isOn)
+        #expect(!keys.isRunning)
+        #expect(scheduler.live.isEmpty)
+        shell.now += 5
+        outsideChange(to: 0.2)
+        #expect(shell.levels.count == 3, "volume from elsewhere still shows")
+    }
+
+    @Test func turnedOnWithoutAccessibilityItAsksOnceAndSaysSo() {
+        access.trusted = false
+        let shell = SettingsRecorder()
+        let module = module(takesKeys: false)
+        module.attach(shell.context)
+        #expect(access.prompts.isEmpty)
+        module.setTakesKeys(true)
+        #expect(access.prompts == [true])
+        #expect(!keys.isRunning)
+        #expect(module.takeover.needsAccessibility)
+        module.setTakesKeys(false)
+        #expect(!module.takeover.needsAccessibility)
+    }
+
+    @Test func theSwitchTurnedOnWhileNotInUseWaitsForUse() {
+        let shell = SettingsRecorder()
+        let module = module(takesKeys: false)
+        module.attach(shell.context)
+        module.usageChanged(false)
+        module.setTakesKeys(true)
+        #expect(!keys.isRunning)
+        #expect(access.prompts.isEmpty)
+        module.usageChanged(true)
+        #expect(keys.isRunning)
+    }
+
+    @Test func aSwitchTurnedOffByHandWhileNotInUseIsReadAgainOnUse() {
+        let shell = SettingsRecorder()
+        let module = module(takesKeys: true)
+        module.attach(shell.context)
+        module.usageChanged(false)
+        defaults.set(false, forKey: LevelModule.takeKeysDefaultsKey)
+        module.usageChanged(true)
+        #expect(!module.takeover.isOn)
+        #expect(!keys.isRunning)
+        #expect(scheduler.live.isEmpty)
+    }
+
+    @Test func aSystemDisableShowsTheSwitchOffAndWhy() {
+        let shell = SettingsRecorder()
+        let module = module(takesKeys: true)
+        module.attach(shell.context)
+        keys.disable(.timeout)
+        #expect(!module.takeover.isOn)
+        #expect(module.takeover.stopReason == .timeout)
+        module.setTakesKeys(true)
+        #expect(keys.isRunning)
+        #expect(module.takeover.stopReason == nil)
     }
 
     @Test func itHasASettingsPage() {

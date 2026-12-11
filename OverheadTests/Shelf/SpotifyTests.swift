@@ -115,7 +115,7 @@ struct SpotifyLinkTests {
 struct SpotifyTrackInfoTests {
     @Test func theTrackPageGivesTitleArtistAndDuration() {
         #expect(SpotifyTrackInfo.parsePage(SpotifyFixtures.page, id: SpotifyFixtures.id)
-            == SpotifyTrack(id: SpotifyFixtures.id, title: "Evening Song", artist: "Some Band & Guest", duration: 221))
+            == StreamedTrack(id: SpotifyFixtures.id, title: "Evening Song", artist: "Some Band & Guest", duration: 221))
     }
 
     @Test func theArtistComesFromTheDescriptionWithoutTheMusicianTag() {
@@ -130,7 +130,7 @@ struct SpotifyTrackInfoTests {
 
     @Test func oEmbedGivesTheTitleOnly() {
         #expect(SpotifyTrackInfo.parseOEmbed(SpotifyFixtures.oEmbed, id: SpotifyFixtures.id)
-            == SpotifyTrack(id: SpotifyFixtures.id, title: "Evening Song", artist: nil, duration: nil))
+            == StreamedTrack(id: SpotifyFixtures.id, title: "Evening Song", artist: nil, duration: nil))
         #expect(SpotifyTrackInfo.parseOEmbed(#"{"type": "rich"}"#, id: SpotifyFixtures.id) == nil)
         #expect(SpotifyTrackInfo.parseOEmbed("<html>", id: SpotifyFixtures.id) == nil)
     }
@@ -171,7 +171,7 @@ struct SpotifyWebReaderTests {
         requests.answers["page"] = (200, SpotifyFixtures.unavailable)
         requests.answers["oembed"] = (200, SpotifyFixtures.oEmbed)
         let track = await reader(requests).track(SpotifyFixtures.id)
-        #expect(track == SpotifyTrack(id: SpotifyFixtures.id, title: "Evening Song", artist: nil, duration: nil))
+        #expect(track == StreamedTrack(id: SpotifyFixtures.id, title: "Evening Song", artist: nil, duration: nil))
         let oEmbed = try #require(requests.sent.last?.url)
         let query = URLComponents(url: oEmbed, resolvingAgainstBaseURL: false)?.queryItems
         #expect(oEmbed.host() == "open.spotify.com")
@@ -198,19 +198,19 @@ struct SpotifyWebReaderTests {
 }
 
 struct SpotifyMatchTests {
-    private let track = SpotifyTrack(id: SpotifyFixtures.id, title: "Evening Song", artist: "Some Band", duration: 221)
+    private let track = StreamedTrack(id: SpotifyFixtures.id, title: "Evening Song", artist: "Some Band", duration: 221)
 
     private func match(_ id: String, duration: Int?) -> MusicMatch {
         MusicMatch(id: id, title: "Evening Song", artist: "Some Band", duration: duration)
     }
 
     @Test func theQueryIsArtistThenTitleOrTheTitleAlone() {
-        #expect(SpotifyMatcher.query(for: track) == "Some Band - Evening Song")
-        #expect(SpotifyMatcher.query(for: SpotifyTrack(id: "x", title: "Evening Song", artist: nil, duration: nil)) == "Evening Song")
+        #expect(TrackMatcher.query(for: track) == "Some Band - Evening Song")
+        #expect(TrackMatcher.query(for: StreamedTrack(id: "x", title: "Evening Song", artist: nil, duration: nil)) == "Evening Song")
     }
 
     @Test func theSearchIsYouTubeMusicsSongsSection() throws {
-        let link = SpotifyMatcher.searchLink(for: "Some Band & Co - Evening Song")
+        let link = TrackMatcher.searchLink(for: "Some Band & Co - Evening Song")
         let components = try #require(URLComponents(url: link, resolvingAgainstBaseURL: false))
         #expect(components.scheme == "https")
         #expect(components.host == "music.youtube.com")
@@ -220,16 +220,38 @@ struct SpotifyMatchTests {
     }
 
     @Test func aResultWithinAFewSecondsIsPreferred() {
-        let chosen = SpotifyMatcher.choose(for: track, among: [match("a", duration: 260), match("b", duration: 224), match("c", duration: 221)])
+        let chosen = TrackMatcher.choose(for: track, among: [match("a", duration: 260), match("b", duration: 224), match("c", duration: 221)])
         #expect(chosen?.id == "b")
     }
 
-    @Test func withoutACloseOneOrAKnownDurationTheFirstIsTaken() {
-        #expect(SpotifyMatcher.choose(for: track, among: [match("a", duration: 300), match("b", duration: 100)])?.id == "a")
+    @Test func withoutACloseOneOrAKnownDurationTheFirstOfTheSameTitleIsTaken() {
+        #expect(TrackMatcher.choose(for: track, among: [match("a", duration: 300), match("b", duration: 100)])?.id == "a")
         var unknown = track
         unknown.duration = nil
-        #expect(SpotifyMatcher.choose(for: unknown, among: [match("a", duration: 300), match("b", duration: 221)])?.id == "a")
-        #expect(SpotifyMatcher.choose(for: track, among: []) == nil)
+        #expect(TrackMatcher.choose(for: unknown, among: [match("a", duration: 300), match("b", duration: 221)])?.id == "a")
+        #expect(TrackMatcher.choose(for: track, among: []) == nil)
+    }
+
+    /// What YouTube Music answered for a song it does not have.
+    @Test func anUnrelatedSongIsNoMatch() {
+        let wanted = StreamedTrack(id: "x", title: "Gypsy Eyes 1", artist: "Some Band", duration: 193)
+        let other = MusicMatch(id: "a", title: "Pizzicato Chase 1", artist: "Some Band", duration: 120)
+        #expect(TrackMatcher.choose(for: wanted, among: [other]) == nil)
+        let same = MusicMatch(id: "b", title: "Gypsy Eyes 1 [Remastered]", artist: "Some Band", duration: 240)
+        #expect(TrackMatcher.choose(for: wanted, among: [other, same])?.id == "b")
+    }
+
+    @Test(arguments: [
+        ("Evening Song", "evening song (Live)", true),
+        ("Ёлка", "Елка", true),
+        ("Song - Remastered 2011", "Song", true),
+        ("(Intro)", "Intro", true),
+        ("Song", "Songs", false),
+        ("Evening Song", "Morning Song", false),
+        ("...", "Song", false),
+    ])
+    func titlesAreComparedByTheirWords(_ a: String, _ b: String, _ same: Bool) {
+        #expect(TrackMatcher.isSameTitle(a, b) == same)
     }
 
     @Test func theCardLineNamesTheMatch() {
@@ -240,16 +262,16 @@ struct SpotifyMatchTests {
     }
 
     @Test func theSearchAnswerGivesSongIDsInOrder() {
-        #expect(SpotifyMatcher.parseSearch(SpotifyFixtures.search) == ["ytm-aaaa001", "ytm-bbbb002"])
-        #expect(SpotifyMatcher.parseSearch("") == [])
+        #expect(TrackMatcher.parseSearch(SpotifyFixtures.search) == ["ytm-aaaa001", "ytm-bbbb002"])
+        #expect(TrackMatcher.parseSearch("") == [])
     }
 
     @Test func theDetailsLineGivesTheMatch() {
-        #expect(SpotifyMatcher.parseDetails(SpotifyFixtures.details)
+        #expect(TrackMatcher.parseDetails(SpotifyFixtures.details)
             == MusicMatch(id: "ytm-aaaa001", title: "Evening Song", artist: "Some Band, Guest", duration: 221))
-        #expect(SpotifyMatcher.parseDetails(#"OVH-MATCH {"id": "x", "title": "Song", "artist": null, "channel": "Uploader", "duration": 12.4}"#)
+        #expect(TrackMatcher.parseDetails(#"OVH-MATCH {"id": "x", "title": "Song", "artist": null, "channel": "Uploader", "duration": 12.4}"#)
             == MusicMatch(id: "x", title: "Song", artist: "Uploader", duration: 12))
-        #expect(SpotifyMatcher.parseDetails("WARNING: x") == nil)
+        #expect(TrackMatcher.parseDetails("WARNING: x") == nil)
     }
 }
 
@@ -274,7 +296,7 @@ final class FakeMusicSearcher: MusicSearching {
 
 @MainActor
 struct SpotifyMatcherFindTests {
-    private let track = SpotifyTrack(id: SpotifyFixtures.id, title: "Evening Song", artist: "Some Band", duration: 221)
+    private let track = StreamedTrack(id: SpotifyFixtures.id, title: "Evening Song", artist: "Some Band", duration: 221)
 
     @Test func theFirstCloseResultIsFoundWithoutReadingTheRest() async {
         let searcher = FakeMusicSearcher()
@@ -284,7 +306,7 @@ struct SpotifyMatcherFindTests {
             "b": MusicMatch(id: "b", title: "Evening Song", artist: "Some Band", duration: 222),
             "c": MusicMatch(id: "c", title: "Evening Song", artist: "Some Band", duration: 221),
         ]
-        let found = await SpotifyMatcher.find(track, using: searcher)
+        let found = await TrackMatcher.find(track, using: searcher)
         #expect(found?.id == "b")
         #expect(searcher.queries == ["Some Band - Evening Song"])
         #expect(searcher.detailCalls == ["a", "b"])
@@ -292,17 +314,17 @@ struct SpotifyMatcherFindTests {
 
     @Test func noResultsOrNoReadableDetailsIsNoMatch() async {
         let searcher = FakeMusicSearcher()
-        #expect(await SpotifyMatcher.find(track, using: searcher) == nil)
+        #expect(await TrackMatcher.find(track, using: searcher) == nil)
         searcher.results = nil
-        #expect(await SpotifyMatcher.find(track, using: searcher) == nil)
+        #expect(await TrackMatcher.find(track, using: searcher) == nil)
         searcher.results = ["a", "b"]
-        #expect(await SpotifyMatcher.find(track, using: searcher) == nil)
+        #expect(await TrackMatcher.find(track, using: searcher) == nil)
     }
 
     @Test func atMostThreeResultsAreRead() async {
         let searcher = FakeMusicSearcher()
         searcher.results = ["a", "b", "c", "d"]
-        _ = await SpotifyMatcher.find(track, using: searcher)
+        _ = await TrackMatcher.find(track, using: searcher)
         #expect(searcher.detailCalls == ["a", "b", "c"])
     }
 }
@@ -367,7 +389,7 @@ struct SpotifyLiveSmokeTests {
         let id = try #require(Self.trackID)
         let track = try #require(await SpotifyWebReader().track(id))
         let searcher = YtDlpMusicSearcher(cookieBrowser: { nil })
-        let ids = try #require(await searcher.search(SpotifyMatcher.query(for: track)))
-        #expect(!ids.isEmpty, "searched \(SpotifyMatcher.query(for: track))")
+        let ids = try #require(await searcher.search(TrackMatcher.query(for: track)))
+        #expect(!ids.isEmpty, "searched \(TrackMatcher.query(for: track))")
     }
 }

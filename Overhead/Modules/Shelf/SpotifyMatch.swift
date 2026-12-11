@@ -1,6 +1,6 @@
 import Foundation
 
-/// The YouTube Music song a Spotify track's card offers.
+/// The YouTube Music song a Spotify or Yandex Music track's card offers.
 struct MusicMatch: Equatable, Sendable {
     var id: String
     var title: String
@@ -41,19 +41,19 @@ protocol MusicSearching: AnyObject {
     func details(_ id: String) async -> MusicMatch?
 }
 
-/// Finds a Spotify track on YouTube Music. The installed yt-dlp (2026.11.23) has no
+/// Finds a Spotify or Yandex Music track on YouTube Music. The installed yt-dlp (2026.11.23) has no
 /// YouTube Music search prefix ("ytsearch" searches YouTube videos); its
 /// youtube:music:search_url reads "music.youtube.com/search?q=...#songs", the songs section.
 /// Its flat answer names each song's id and title only, so the first few are read one by one
 /// for artist and duration.
-enum SpotifyMatcher {
+enum TrackMatcher {
     /// Results read for a duration match; the first close one ends the reading.
     static let candidates = 3
-    /// Seconds a match's length may differ from the Spotify track's.
+    /// Seconds a match's length may differ from the original track's.
     static let tolerance = 5
 
     /// "Artist - Title", the title alone when the artist is unknown.
-    static func query(for track: SpotifyTrack) -> String {
+    static func query(for track: StreamedTrack) -> String {
         track.artist.map { "\($0) - \(track.title)" } ?? track.title
     }
 
@@ -64,20 +64,40 @@ enum SpotifyMatcher {
         return URL(string: "https://music.youtube.com/search?q=\(encoded)#songs")!
     }
 
-    /// The first result within `tolerance` of the track's length; else the first result.
-    static func choose(for track: SpotifyTrack, among matches: [MusicMatch]) -> MusicMatch? {
+    /// The first result within `tolerance` of the track's length; else the first of the same
+    /// title. YouTube Music answers a song it does not have with unrelated ones: those are no
+    /// match.
+    static func choose(for track: StreamedTrack, among matches: [MusicMatch]) -> MusicMatch? {
         if let close = matches.first(where: { isClose($0, to: track) }) { return close }
-        return matches.first
+        return matches.first { isSameTitle($0.title, track.title) }
     }
 
-    static func isClose(_ match: MusicMatch, to track: SpotifyTrack) -> Bool {
+    /// Case, accents, punctuation and what stands in brackets aside, one title is or holds the
+    /// other, whole words only.
+    static func isSameTitle(_ a: String, _ b: String) -> Bool {
+        let first = words(of: a), second = words(of: b)
+        guard !first.isEmpty, !second.isEmpty else { return false }
+        return " \(first) ".contains(" \(second) ") || " \(second) ".contains(" \(first) ")
+    }
+
+    private static func words(of title: String) -> String {
+        let plain = title.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
+        let bare = plain.replacingOccurrences(of: #"\([^)]*\)|\[[^\]]*\]"#, with: " ", options: .regularExpression)
+        let split = { (text: String) in
+            text.split { !$0.isLetter && !$0.isNumber }.joined(separator: " ")
+        }
+        let words = split(bare)
+        return words.isEmpty ? split(plain) : words
+    }
+
+    static func isClose(_ match: MusicMatch, to track: StreamedTrack) -> Bool {
         guard let wanted = track.duration, let length = match.duration else { return false }
         return abs(wanted - length) <= tolerance
     }
 
     /// nil: no match ("Couldn't find this track on YouTube Music").
     @MainActor
-    static func find(_ track: SpotifyTrack, using searcher: any MusicSearching) async -> MusicMatch? {
+    static func find(_ track: StreamedTrack, using searcher: any MusicSearching) async -> MusicMatch? {
         guard let ids = await searcher.search(query(for: track)) else { return nil }
         var read: [MusicMatch] = []
         for id in ids.prefix(candidates) {
@@ -149,16 +169,16 @@ final class YtDlpMusicSearcher: MusicSearching {
     }
 
     func search(_ query: String) async -> [String]? {
-        let link = SpotifyMatcher.searchLink(for: query)
-        let lines = await output(["--flat-playlist", "-J", "--playlist-items", "1:\(SpotifyMatcher.candidates)"], link: link)
-        return lines.map { SpotifyMatcher.parseSearch($0.joined(separator: "\n")) }
+        let link = TrackMatcher.searchLink(for: query)
+        let lines = await output(["--flat-playlist", "-J", "--playlist-items", "1:\(TrackMatcher.candidates)"], link: link)
+        return lines.map { TrackMatcher.parseSearch($0.joined(separator: "\n")) }
     }
 
     func details(_ id: String) async -> MusicMatch? {
         let link = MusicMatch(id: id, title: "").link
-        let print = SpotifyMatcher.detailsTag + "%(.{id,title,track,artists,artist,channel,duration})j"
+        let print = TrackMatcher.detailsTag + "%(.{id,title,track,artists,artist,channel,duration})j"
         let lines = await output(["--skip-download", "--no-playlist", "--print", print], link: link)
-        return lines?.lazy.compactMap(SpotifyMatcher.parseDetails).first
+        return lines?.lazy.compactMap(TrackMatcher.parseDetails).first
     }
 
     /// The run's output lines; nil when it failed. Cancelling the task stops the run.
@@ -178,19 +198,19 @@ final class YtDlpMusicSearcher: MusicSearching {
     }
 }
 
-/// A Spotify track card's search: finding, the match to confirm, or why there is none.
-struct SpotifyCardState: Equatable {
+/// A Spotify or Yandex Music track card's search: finding, the match to confirm, or why there is none.
+struct TrackCardState: Equatable {
     enum Phase: Equatable {
         case finding
         case found(MusicMatch)
         case failed(String)
     }
 
-    var track: SpotifyTrack?
+    var track: StreamedTrack?
     var phase: Phase
 
     static let noMatch = "Couldn't find this track on YouTube Music"
-    static let unreadable = "Couldn't read this Spotify track"
+    static let unreadable = "Couldn't read this track's details"
     static let notOneTrack = "Spotify albums and playlists can't be downloaded yet. Copy one track's link"
 
     var match: MusicMatch? { if case let .found(match) = phase { match } else { nil } }

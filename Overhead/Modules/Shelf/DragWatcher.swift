@@ -199,11 +199,8 @@ struct DragProbe {
     /// Monotonic seconds.
     var now: () -> TimeInterval
 
-    private static let payloadTypes: Set<NSPasteboard.PasteboardType> = [
-        .fileURL, .URL, NSPasteboard.PasteboardType("public.url"),
-        // Selected text and pictures dragged from any app land on Files Tray too.
-        .string, .rtf, .html, .png, .tiff,
-    ]
+    /// Selected text and pictures dragged from any app land on Files Tray too.
+    private static let payloadTypes = Set(ShelfDrop.pasteboardTypes)
 
     /// Whether a drag with these pasteboard types is one the notch's drop tiles take.
     static func carriesPayload(_ types: [NSPasteboard.PasteboardType]) -> Bool {

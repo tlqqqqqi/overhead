@@ -1,34 +1,28 @@
 import SwiftUI
 
-/// The volume and brightness page in Settings: whether Overhead takes the keys, read-only. The
-/// switch is a safety switch set by hand until the rebuilt key tap passes review (issue #13),
-/// so Settings shows it and offers no control.
+/// The volume and brightness page in Settings: the switch that lets Overhead take the keys. Off
+/// by default: taking keys needs Accessibility, which the switch asks for when turned on.
 struct LevelSettingsView: View {
-    let takesKeys: Bool
-    /// The system disabled the tap this run.
-    let stopped: Bool
+    let takeover: KeyTakeover
+    let setOn: (Bool) -> Void
 
     var body: some View {
         Section("Keys") {
-            LabeledContent {
-                Text(status).foregroundStyle(.secondary)
-            } label: {
-                RowLabel("Volume and brightness keys", detail: detail)
+            Toggle(isOn: Binding(get: { takeover.isOn }, set: setOn)) {
+                RowLabel("Replace the macOS volume and brightness pop-ups", detail: Self.detail(takeover))
             }
         }
     }
 
-    private var status: String {
-        if !takesKeys { return "Left to macOS" }
-        return stopped ? "Stopped by macOS" : "Taken by Overhead"
-    }
-
-    private var detail: String {
-        if !takesKeys {
-            return "macOS shows its own overlay; Overhead's strip follows volume changes from anywhere."
+    static func detail(_ takeover: KeyTakeover) -> String {
+        if takeover.stopReason != nil {
+            return "macOS turned this off. The keys work as usual; turn it on to try again."
         }
-        return stopped
-            ? "macOS turned the key tap off. It stays off until it is turned on again by hand."
-            : "Overhead applies the keys itself, so macOS shows no overlay."
+        guard takeover.isOn else {
+            return "macOS shows its own pop-ups, and the notch shows volume only. Needs Accessibility."
+        }
+        return takeover.needsAccessibility
+            ? "Turn on Overhead in System Settings > Privacy & Security > Accessibility."
+            : "The keys show volume and brightness in the notch only."
     }
 }

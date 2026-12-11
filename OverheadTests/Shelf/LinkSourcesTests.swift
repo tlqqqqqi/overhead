@@ -39,6 +39,7 @@ struct LinkSourcesTests {
         "https://music.yandex.by/album/540508/track/4878838?utm=x",
         "https://music.yandex.kz/album/540508/track/4878838",
         "https://music.yandex.ua/album/540508/track/4878838",
+        "https://music.yandex.ru/track/4878838?utm_source=web",
     ])
     func singleItemsAreOffered(_ text: String) throws {
         #expect(VideoLink.isSupported(try #require(URL(string: text))))
@@ -111,6 +112,7 @@ struct LinkSourcesTests {
         ("https://drive.google.com/file/d/0ByeS4oOUV-49Zzh4R1J6R09zazQ/edit?pli=1", "0ByeS4oOUV-49Zzh4R1J6R09zazQ"),
         ("https://drive.google.com/uc?export=download&id=0ByeS4oOUV-49Zzh4R1J6R09zazQ", "0ByeS4oOUV-49Zzh4R1J6R09zazQ"),
         ("https://music.yandex.ru/album/540508/track/4878838", "4878838"),
+        ("https://music.yandex.ru/track/4878838", "4878838"),
     ])
     func theIDComesFromTheLink(_ text: String, _ id: String) throws {
         #expect(VideoLink.videoID(of: try #require(URL(string: text))) == id)
@@ -125,6 +127,7 @@ struct LinkSourcesTests {
         "https://music.yandex.ru/users/someone/playlists/1245",
         "https://music.yandex.ru/artist/79215/tracks",
         "https://music.yandex.ru/artist/79215/albums",
+        "https://music.yandex.ru/playlists/0a1b2c3d-0000-4000-8000-000000000000",
     ])
     func listPagesAreListOnly(_ text: String) throws {
         #expect(VideoLink.isListOnly(try #require(URL(string: text))))

@@ -40,6 +40,10 @@ final class ShelfModule: NotchModule {
     /// The tiles the drag under way is offered (drop zones): Convert only when its
     /// files have a Convert action.
     private(set) var dropTiles: [DropTile] = [.filesTray, .airDrop]
+    /// The tile the drag under way would drop on.
+    private(set) var aimedTile: DropTile?
+    /// The drag session the tiles were offered for.
+    @ObservationIgnored private var tilesSession: Int?
     /// Files dropped on the Convert tile, waiting in the picker for an action; it outlasts the
     /// drag and closes on a choice, Cancel or the panel going away.
     private(set) var pendingConvert: [URL]?
@@ -149,10 +153,11 @@ final class ShelfModule: NotchModule {
     /// The quiet "does this X post hold a video" check.
     @ObservationIgnored private let makeLinkChecker: @MainActor () -> any LinkVideoChecking
     @ObservationIgnored private var linkCheck: (any LinkVideoChecking)?
-    /// Spotify track cards' searches for their YouTube Music match, by card.
-    private(set) var spotifyCards: [UUID: SpotifyCardState] = [:]
-    @ObservationIgnored private var spotifySearches: [UUID: Task<Void, Never>] = [:]
-    @ObservationIgnored private let spotifyReader: any SpotifyTrackReading
+    /// Spotify and Yandex Music track cards' searches for their YouTube Music match, by card.
+    private(set) var trackCards: [UUID: TrackCardState] = [:]
+    @ObservationIgnored private var trackSearches: [UUID: Task<Void, Never>] = [:]
+    @ObservationIgnored private let spotifyReader: any StreamedTrackReading
+    @ObservationIgnored private let yandexReader: any StreamedTrackReading
     @ObservationIgnored private let musicSearcher: any MusicSearching
     @ObservationIgnored private var settingsObservation: SettingsObservation?
     /// In use (`usageChanged`): the drag watcher runs and opening checks the clipboard.
@@ -284,7 +289,8 @@ final class ShelfModule: NotchModule {
         options: DownloadOptionsStore = DownloadOptionsStore(),
         convert: ConvertSetup = ConvertSetup(),
         makeLinkChecker: @escaping @MainActor () -> any LinkVideoChecking = { YtDlpLinkVideoChecker() },
-        spotifyReader: any SpotifyTrackReading = SpotifyWebReader(),
+        spotifyReader: any StreamedTrackReading = SpotifyWebReader(),
+        yandexReader: any StreamedTrackReading = YandexMusicReader(),
         musicSearcher: any MusicSearching = YtDlpMusicSearcher(),
         shakes: (any ShakeWatching)? = nil,
         makePocketPresenter: (@MainActor (PocketModel) -> any PocketPresenting)? = nil,
@@ -302,6 +308,7 @@ final class ShelfModule: NotchModule {
         self.options = options
         self.makeLinkChecker = makeLinkChecker
         self.spotifyReader = spotifyReader
+        self.yandexReader = yandexReader
         self.musicSearcher = musicSearcher
         self.store = store
         self.drags = drags
@@ -553,6 +560,7 @@ final class ShelfModule: NotchModule {
             guard isWatching, !isDragActive else { return }
             let files = drags.payload().filter(\.isFileURL)
             dropTiles = convertActions(for: files).isEmpty ? [.filesTray, .airDrop] : DropTile.allCases
+            tilesSession = drags.dragSession
             isDragActive = true
             context?.holdPanelOpen(true, showing: .shelf)
         case .ended:
@@ -567,6 +575,42 @@ final class ShelfModule: NotchModule {
         isDragActive = false
         // The pocket's Convert picker keeps its own hold.
         if !holdsPicker { context?.holdPanelOpen(false) }
+    }
+
+    /// The tile under a point of the tab, while this drag's drop belongs to the tiles; nil means
+    /// the shelf itself. The tiles share the width evenly and their gaps go to the nearest one.
+    /// The watcher often sees the button go up before AppKit delivers the drop, so the tiles keep
+    /// that drag session's drop after `.ended` took them off the screen.
+    private func tile(at point: CGPoint, in size: CGSize) -> DropTile? {
+        guard isDragActive || tilesSession == drags.dragSession, size.width > 0 else { return nil }
+        let index = Int(point.x / size.width * CGFloat(dropTiles.count))
+        return dropTiles[min(max(index, 0), dropTiles.count - 1)]
+    }
+
+    /// A drag moved over the tab: lights the tile it is on. True when a drop there would be
+    /// taken: Files Tray takes anything, AirDrop and Convert files only; without tiles, the
+    /// files screen parks anything.
+    func aim(_ kind: ShelfDropKind, at point: CGPoint, in size: CGSize) -> Bool {
+        guard let tile = tile(at: point, in: size) else {
+            dragLeft()
+            return screen == .files
+        }
+        let takes = tile == .filesTray || kind == .files
+        let aimed = takes ? tile : nil
+        if aimedTile != aimed { aimedTile = aimed }
+        return takes
+    }
+
+    /// The drag left the tab or is over.
+    func dragLeft() {
+        if aimedTile != nil { aimedTile = nil }
+    }
+
+    /// A drop on the tab: on the tile under it, or on the shelf when no tiles are offered.
+    func drop(_ drops: [ShelfDrop], at point: CGPoint, in size: CGSize) -> Bool {
+        dragLeft()
+        if let tile = tile(at: point, in: size) { return drop(drops, on: tile) }
+        return screen == .files && dropOnShelf(drops)
     }
 
     /// The first destination of a drag session to claim its drop wins; every later one in the
@@ -725,7 +769,7 @@ final class ShelfModule: NotchModule {
     /// Waits for files still being copied in.
     func settle() async {
         await clipboardCheck?.value
-        for search in Array(spotifySearches.values) { await search.value }
+        for search in Array(trackSearches.values) { await search.value }
         await imports?.value
         await conversions.settle()
     }
@@ -854,7 +898,7 @@ final class ShelfModule: NotchModule {
     /// a playlist starts the flat run too; a playlist page runs only that.
     private func choose(_ link: URL) {
         if VideoLink.isListOnly(link) {
-            problem = SpotifyLink.kind(of: link) == nil ? Self.notOneVideoProblem : SpotifyCardState.notOneTrack
+            problem = SpotifyLink.kind(of: link) == nil ? Self.notOneVideoProblem : TrackCardState.notOneTrack
             context?.changed()
             return
         }
@@ -865,7 +909,10 @@ final class ShelfModule: NotchModule {
            let card = downloads.cards.first(where: { $0.id == id }), card.isChoosing {
             if card.playlistState == .loading, playlistProbers[id] == nil { startPlaylistProbe(id, link: link) }
             if let track = SpotifyLink.trackID(of: link) {
-                if spotifyCards[id] == nil { findOnYouTubeMusic(id, track: track) }
+                if trackCards[id] == nil { findOnYouTubeMusic(id, track: track, from: spotifyReader) }
+            } else if let track = VideoLink.yandexTrackID(link) {
+                // yt-dlp's own Yandex Music reader gets an empty answer (issue #52).
+                if trackCards[id] == nil { findOnYouTubeMusic(id, track: track, from: yandexReader) }
             } else if PinterestLink.handles(link) {
                 // A pin has no quality or subtitles to read: no yt-dlp metadata run.
                 if card.probe == nil { downloads.setProbe(id, VideoProbe()) }
@@ -896,10 +943,10 @@ final class ShelfModule: NotchModule {
         options.options = kept
     }
 
-    /// A choosing card's options, as changed on it; a Spotify track stays audio.
+    /// A choosing card's options, as changed on it; a streamed track stays audio.
     func setOptions(_ id: UUID, _ options: DownloadOptions) {
         var options = options
-        if spotifyCards[id] != nil { options.kind = .audio }
+        if trackCards[id] != nil { options.kind = .audio }
         downloads.setOptions(id, options)
         context?.changed()
     }
@@ -911,8 +958,8 @@ final class ShelfModule: NotchModule {
             startPlaylist(id)
             return
         }
-        // A Spotify track downloads only the match the user sees on the card.
-        if let spotify = spotifyCards[id], spotify.match == nil { return }
+        // A streamed track downloads only the match the user sees on the card.
+        if let streamed = trackCards[id], streamed.match == nil { return }
         guard let card = downloads.begin(id) else { return }
         // The single video goes; a late playlist answer is not wanted any more.
         stopPlaylistProbe(id)
@@ -1002,37 +1049,38 @@ final class ShelfModule: NotchModule {
     }
 
     /// The one cleanup for cards that left the board (dismissed, expired, cancelled or
-    /// trimmed): their Spotify search stops and its state goes.
+    /// trimmed): their track search stops and its state goes.
     private func forgetRemovedCards() {
         let present = Set(downloads.cards.map(\.id))
-        for id in Array(spotifyCards.keys) where !present.contains(id) {
-            spotifySearches.removeValue(forKey: id)?.cancel()
-            spotifyCards[id] = nil
+        for id in Array(trackCards.keys) where !present.contains(id) {
+            trackSearches.removeValue(forKey: id)?.cancel()
+            trackCards[id] = nil
         }
     }
 
-    /// A Spotify track card: its title and artist from Spotify, then the YouTube Music match.
-    func spotifyCard(_ id: UUID) -> SpotifyCardState? { spotifyCards[id] }
+    /// A Spotify or Yandex Music track card: its title and artist from there, then the YouTube
+    /// Music match.
+    func trackCard(_ id: UUID) -> TrackCardState? { trackCards[id] }
 
-    private func findOnYouTubeMusic(_ id: UUID, track trackID: String) {
-        spotifyCards[id] = SpotifyCardState(track: nil, phase: .finding)
-        spotifySearches[id] = Task { [weak self, spotifyReader, musicSearcher] in
-            guard let track = await spotifyReader.track(trackID) else {
-                self?.spotifyFound(id, SpotifyCardState(track: nil, phase: .failed(SpotifyCardState.unreadable)))
+    private func findOnYouTubeMusic(_ id: UUID, track trackID: String, from reader: any StreamedTrackReading) {
+        trackCards[id] = TrackCardState(track: nil, phase: .finding)
+        trackSearches[id] = Task { [weak self, musicSearcher] in
+            guard let track = await reader.track(trackID) else {
+                self?.trackFound(id, TrackCardState(track: nil, phase: .failed(TrackCardState.unreadable)))
                 return
             }
-            self?.spotifyFound(id, SpotifyCardState(track: track, phase: .finding))
-            let match = await SpotifyMatcher.find(track, using: musicSearcher)
+            self?.trackFound(id, TrackCardState(track: track, phase: .finding))
+            let match = await TrackMatcher.find(track, using: musicSearcher)
             guard !Task.isCancelled else { return }
-            self?.spotifyFound(id, SpotifyCardState(track: track, phase: match.map { .found($0) } ?? .failed(SpotifyCardState.noMatch)))
+            self?.trackFound(id, TrackCardState(track: track, phase: match.map { .found($0) } ?? .failed(TrackCardState.noMatch)))
         }
     }
 
     /// Reaches the card only while it is still there.
-    private func spotifyFound(_ id: UUID, _ state: SpotifyCardState) {
-        guard spotifyCards[id] != nil, downloads.cards.contains(where: { $0.id == id }) else { return }
-        spotifyCards[id] = state
-        if state.phase != .finding { spotifySearches[id] = nil }
+    private func trackFound(_ id: UUID, _ state: TrackCardState) {
+        guard trackCards[id] != nil, downloads.cards.contains(where: { $0.id == id }) else { return }
+        trackCards[id] = state
+        if state.phase != .finding { trackSearches[id] = nil }
         context?.changed()
     }
 
@@ -1076,7 +1124,7 @@ final class ShelfModule: NotchModule {
         downloaders[card.id] = downloader
         if !pin { ytDlpUpdater?.updateIfDue() }
         let id = card.id
-        let link = spotifyCards[id]?.match?.link ?? card.link
+        let link = trackCards[id]?.match?.link ?? card.link
         downloader.start(link, options: card.options, probe: card.probe ?? VideoProbe()) { [weak self] in self?.downloadEvent($0, for: id) }
     }
 

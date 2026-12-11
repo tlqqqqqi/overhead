@@ -315,7 +315,8 @@ extension ShelfModule {
         opener: any SystemOpening = FakeOpener(),
         options: DownloadOptionsStore = DownloadOptionsStore(),
         makeLinkChecker: @escaping @MainActor () -> any LinkVideoChecking = FakeLinkCheckers().make,
-        spotifyReader: any SpotifyTrackReading = FakeSpotifyReader(),
+        spotifyReader: any StreamedTrackReading = FakeSpotifyReader(),
+        yandexReader: any StreamedTrackReading = FakeSpotifyReader(),
         musicSearcher: any MusicSearching = FakeMusicSearcher(),
         makePinterestDownloader: @escaping @MainActor (URL?) -> any VideoDownloading = FakeDownloaders().make
     ) {
@@ -324,7 +325,7 @@ extension ShelfModule {
             makeDownloader: makeDownloader, makeProber: makeProber, makePlaylistProber: FakePlaylistProbers().make,
             downloadsFolder: store.root.deletingLastPathComponent().appendingPathComponent("Downloads", isDirectory: true),
             links: links, opener: opener, options: options, makeLinkChecker: makeLinkChecker,
-            spotifyReader: spotifyReader, musicSearcher: musicSearcher,
+            spotifyReader: spotifyReader, yandexReader: yandexReader, musicSearcher: musicSearcher,
             makePinterestDownloader: makePinterestDownloader
         )
     }

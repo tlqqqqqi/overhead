@@ -3,11 +3,11 @@ import Testing
 @testable import Overhead
 
 @MainActor
-final class FakeSpotifyReader: SpotifyTrackReading {
-    var answer: SpotifyTrack?
+final class FakeSpotifyReader: StreamedTrackReading {
+    var answer: StreamedTrack?
     private(set) var asked: [String] = []
 
-    func track(_ id: String) async -> SpotifyTrack? {
+    func track(_ id: String) async -> StreamedTrack? {
         asked.append(id)
         return answer
     }
@@ -39,7 +39,7 @@ struct ShelfModuleSpotifyTests {
             spotifyReader: reader, musicSearcher: searcher
         )
         module.attach(shell.context)
-        reader.answer = SpotifyTrack(id: "0AbCdEfGhIjKlMnOpQrStU", title: "Evening Song", artist: "Some Band", duration: 221)
+        reader.answer = StreamedTrack(id: "0AbCdEfGhIjKlMnOpQrStU", title: "Evening Song", artist: "Some Band", duration: 221)
         searcher.results = ["ytm-aaaa001"]
         searcher.details = ["ytm-aaaa001": match]
     }
@@ -59,12 +59,12 @@ struct ShelfModuleSpotifyTests {
         let card = try #require(module.downloads.cards.first)
         #expect(card.site == "Spotify")
         #expect(card.options.kind == .audio)
-        #expect(module.spotifyCard(card.id) == SpotifyCardState(track: nil, phase: .finding))
+        #expect(module.trackCard(card.id) == TrackCardState(track: nil, phase: .finding))
         await module.settle()
         #expect(reader.asked == ["0AbCdEfGhIjKlMnOpQrStU"])
         #expect(searcher.queries == ["Some Band - Evening Song"])
-        #expect(module.spotifyCard(card.id)?.phase == .found(match))
-        #expect(module.spotifyCard(card.id)?.track?.title == "Evening Song")
+        #expect(module.trackCard(card.id)?.phase == .found(match))
+        #expect(module.trackCard(card.id)?.track?.title == "Evening Song")
         // No video metadata run: yt-dlp cannot read Spotify.
         #expect(probers.made.isEmpty)
         #expect(downloader.started.isEmpty)
@@ -92,8 +92,8 @@ struct ShelfModuleSpotifyTests {
         searcher.results = []
         await paste(track)
         let card = try #require(module.downloads.cards.first)
-        #expect(module.spotifyCard(card.id)?.phase == .failed(SpotifyCardState.noMatch))
-        #expect(SpotifyCardState.noMatch == "Couldn't find this track on YouTube Music")
+        #expect(module.trackCard(card.id)?.phase == .failed(TrackCardState.noMatch))
+        #expect(TrackCardState.noMatch == "Couldn't find this track on YouTube Music")
         module.startCard(card.id)
         #expect(downloader.started.isEmpty)
     }
@@ -102,7 +102,7 @@ struct ShelfModuleSpotifyTests {
         reader.answer = nil
         await paste(track)
         let card = try #require(module.downloads.cards.first)
-        #expect(module.spotifyCard(card.id)?.phase == .failed(SpotifyCardState.unreadable))
+        #expect(module.trackCard(card.id)?.phase == .failed(TrackCardState.unreadable))
         #expect(searcher.queries.isEmpty)
     }
 
@@ -133,7 +133,7 @@ struct ShelfModuleSpotifyTests {
     @Test func albumsAndPlaylistsAreNotOffered() async {
         await paste("https://open.spotify.com/album/1AbCdEfGhIjKlMnOpQrStU")
         #expect(module.downloads.cards.isEmpty)
-        #expect(module.problem == SpotifyCardState.notOneTrack)
+        #expect(module.problem == TrackCardState.notOneTrack)
         await paste("spotify:playlist:1AbCdEfGhIjKlMnOpQrStU")
         #expect(module.downloads.cards.isEmpty)
         #expect(reader.asked.isEmpty)
@@ -142,7 +142,7 @@ struct ShelfModuleSpotifyTests {
     @Test func aFragmentStillReadsAsAnAlbum() async {
         await paste("https://open.spotify.com/album/1AbCdEfGhIjKlMnOpQrStU#section")
         #expect(module.downloads.cards.isEmpty)
-        #expect(module.problem == SpotifyCardState.notOneTrack)
+        #expect(module.problem == TrackCardState.notOneTrack)
     }
 
     @Test func aCancelledDownloadForgetsItsSearch() async throws {
@@ -151,7 +151,7 @@ struct ShelfModuleSpotifyTests {
         module.startCard(card.id)
         downloader.send(.cancelled)
         #expect(module.downloads.cards.isEmpty)
-        #expect(module.spotifyCard(card.id) == nil)
+        #expect(module.trackCard(card.id) == nil)
     }
 
     @Test func anExpiredCardForgetsItsSearch() async throws {
@@ -162,17 +162,17 @@ struct ShelfModuleSpotifyTests {
         try Data("audio".utf8).write(to: file)
         downloader.send(.finished(file))
         await module.settle()
-        #expect(module.spotifyCard(card.id) != nil)
+        #expect(module.trackCard(card.id) != nil)
         shell.now = DownloadBoard.finishedStays + 1
         module.visibilityChanged(.full)
         #expect(module.downloads.cards.isEmpty)
-        #expect(module.spotifyCard(card.id) == nil)
+        #expect(module.trackCard(card.id) == nil)
     }
 
     @Test func dismissingTheCardForgetsItsSearch() async throws {
         await paste(track)
         let card = try #require(module.downloads.cards.first)
         module.dismissCard(card.id)
-        #expect(module.spotifyCard(card.id) == nil)
+        #expect(module.trackCard(card.id) == nil)
     }
 }

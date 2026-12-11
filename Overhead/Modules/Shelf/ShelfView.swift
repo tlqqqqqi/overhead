@@ -83,6 +83,17 @@ struct ShelfView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .animation(ShelfMotion.content(reduced: reduceMotion), value: module.screen)
+        // One zone under every screen: a drag often outlives the change between the files and
+        // the tiles, and each screen's own destination would stay in the way while it fades.
+        .background {
+            ShelfDropZone { kind, point, size in
+                module.aim(kind, at: point, in: size)
+            } left: {
+                module.dragLeft()
+            } drop: { drops, point, size in
+                module.drop(drops, at: point, in: size)
+            }
+        }
     }
 
     private var files: some View {
@@ -96,9 +107,6 @@ struct ShelfView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .contentShape(Rectangle())
-        .dropDestination(for: ShelfDrop.self) { drops, _ in
-            module.dropOnShelf(drops)
-        }
         // The pointer on the Shelf takes the keyboard for Cmd-V.
         .onHover { module.pointerOnShelf($0) }
         .onDisappear { module.pointerOnShelf(false) }
@@ -494,20 +502,9 @@ struct DropTargets: View {
     var body: some View {
         HStack(spacing: 12) {
             ForEach(module.dropTiles) { tile in
-                Group {
-                    // Files Tray also takes dragged text and pictures; AirDrop and
-                    // Convert take files only, so they do not light up for text.
-                    if tile == .filesTray {
-                        DropTarget<ShelfDrop>(symbol: tile.symbol, title: tile.title, hue: tile.hue) { drops in
-                            module.drop(drops, on: tile)
-                        }
-                    } else {
-                        DropTarget<URL>(symbol: tile.symbol, title: tile.title, hue: tile.hue) { urls in
-                            module.drop(urls, on: tile)
-                        }
-                    }
-                }
-                .shelfMorph(ShelfMorph.convert, in: tile == .convert ? morph : nil)
+                DropTileFace(symbol: tile.symbol, title: tile.title, hue: tile.hue, isTargeted: module.aimedTile == tile)
+                    .accessibilityLabel("Drop on \(tile.title)")
+                    .shelfMorph(ShelfMorph.convert, in: tile == .convert ? morph : nil)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -539,26 +536,7 @@ extension ShelfModule.DropTile {
     }
 }
 
-private struct DropTarget<Payload: Transferable>: View {
-    let symbol: String
-    let title: String
-    let hue: Color
-    /// False when the module refuses the drop (another destination took it, nothing usable).
-    let onDrop: ([Payload]) -> Bool
-    @State private var isTargeted = false
-
-    var body: some View {
-        DropTileFace(symbol: symbol, title: title, hue: hue, isTargeted: isTargeted)
-            .dropDestination(for: Payload.self) { urls, _ in
-                onDrop(urls)
-            } isTargeted: {
-                isTargeted = $0
-            }
-            .accessibilityLabel("Drop on \(title)")
-    }
-}
-
-/// A drop tile's look, apart from its drop destination (which ImageRenderer cannot draw).
+/// A drop tile's look; the drop itself goes through a `ShelfDropZone`.
 struct DropTileFace: View {
     let symbol: String
     let title: String
@@ -666,8 +644,6 @@ struct ShelfWidget: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .contentShape(Rectangle())
-        .dropDestination(for: ShelfDrop.self) { drops, _ in
-            module.dropOnShelf(drops)
-        }
+        .shelfDrop { module.dropOnShelf($0) }
     }
 }

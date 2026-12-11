@@ -80,7 +80,7 @@ struct DownloadCardView: View {
                     set: { module.setOptions(card.id, $0) }
                 ), choices: card.qualityChoices, formats: card.wholePlaylist ? nil : card.probe?.formats,
                 checking: card.wholePlaylist ? card.playlistState == .loading : card.probe == nil,
-                isCeiling: card.wholePlaylist, audioOnly: spotify != nil)
+                isCeiling: card.wholePlaylist, audioOnly: streamed != nil)
             }
             .animation(ShelfMotion.content(reduced: reduceMotion), value: card.options.kind)
             .animation(ShelfMotion.content(reduced: reduceMotion), value: card.wholePlaylist)
@@ -114,11 +114,11 @@ struct DownloadCardView: View {
     /// A whole-playlist card is about the playlist: its title, cover and count.
     private var isPlaylistCard: Bool { card.isChoosing && card.wholePlaylist }
 
-    /// A Spotify track's search for its YouTube Music match.
-    private var spotify: SpotifyCardState? { card.isChoosing ? module.spotifyCard(card.id) : nil }
+    /// A Spotify or Yandex Music track's search for its YouTube Music match.
+    private var streamed: TrackCardState? { card.isChoosing ? module.trackCard(card.id) : nil }
 
     private var shownTitle: String {
-        if let spotify { return spotify.track?.title ?? "Spotify track" }
+        if let streamed { return streamed.track?.title ?? "\(card.site) track" }
         guard isPlaylistCard else { return card.displayTitle }
         return card.playlist?.title ?? "YouTube playlist"
     }
@@ -186,8 +186,8 @@ struct DownloadCardView: View {
         switch card.phase {
         case .choosing where isPlaylistCard:
             playlistLines
-        case .choosing where spotify != nil:
-            spotifyLines
+        case .choosing where streamed != nil:
+            streamedLines
         case .choosing:
             Text(card.site)
                 .font(.system(size: 12))
@@ -266,13 +266,13 @@ Text(card.options.kind == .transcript
         }
     }
 
-    /// "Spotify", then the match to confirm, the search under way, or why there is none.
-    @ViewBuilder private var spotifyLines: some View {
+    /// The service, then the match to confirm, the search under way, or why there is none.
+    @ViewBuilder private var streamedLines: some View {
         Text(card.site)
             .font(.system(size: 12))
             .foregroundStyle(.secondary)
             .lineLimit(1)
-        switch spotify?.phase {
+        switch streamed?.phase {
         case let .found(match)?:
             Text(match.line)
                 .font(.system(size: 11))
@@ -359,8 +359,8 @@ Text(card.options.kind == .transcript
                     label: Self.startLabel(card.options.kind, playlist: false),
                     prominent: true
                 ) { module.startCard(card.id) }
-                // A Spotify track downloads only once its match is on the card.
-                .disabled(spotify.map { $0.match == nil } ?? false)
+                // A streamed track downloads only once its match is on the card.
+                .disabled(streamed.map { $0.match == nil } ?? false)
                 CardButton(symbol: ShelfSymbols.remove, label: "Dismiss") { module.dismissCard(card.id) }
             case .running, .queued:
                 CardButton(symbol: ShelfSymbols.remove, label: "Cancel the download") { module.cancelDownload(card.id) }
@@ -390,7 +390,7 @@ struct DownloadOptionsRow: View {
     var checking = false
     /// A playlist's picker: each height is the most a video gets.
     var isCeiling = false
-    /// Audio is the only kind (a Spotify track): the Video/Audio switch is not shown.
+    /// Audio is the only kind (a Spotify or Yandex Music track): the Video/Audio switch is not shown.
     var audioOnly = false
 
     /// "2160p 4K · MP4", "1080p HD · MP4", "720p · MP4": every height ends as an MP4 (a VP9

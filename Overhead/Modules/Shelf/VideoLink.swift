@@ -184,13 +184,14 @@ enum VideoLink {
         return firstMatch(#"^(?:(?:uc|download)\?(?:.*?&)?id=|file/d/)([A-Za-z0-9_-]{28,})"#, in: pathAndQuery(url))
     }
 
-    /// yt-dlp's yandexmusic:track: "music.yandex.(ru|kz|ua|by|com)/album/<id>/track/<id>".
-    private static func yandexTrackID(_ url: URL) -> String? {
+    /// "music.yandex.(ru|kz|ua|by|com)/album/<id>/track/<id>", or "/track/<id>" alone.
+    static func yandexTrackID(_ url: URL) -> String? {
         guard isWebLink(url), let site = matchedHost(url), site.hasPrefix("music.yandex."),
               (url.host() ?? "").lowercased() == site
         else { return nil }
         let parts = url.pathComponents.filter { $0 != "/" }
         let isNumber = { (part: String) in !part.isEmpty && part.allSatisfy { $0.isASCII && $0.isNumber } }
+        if parts.count >= 2, parts[0] == "track", isNumber(parts[1]) { return parts[1] }
         guard parts.count >= 4, parts[0] == "album", isNumber(parts[1]), parts[2] == "track", isNumber(parts[3]) else {
             return nil
         }
@@ -246,7 +247,7 @@ enum VideoLink {
             return vkID(url, site: site) == nil
                 && (first.hasPrefix("@") || first == "playlist" || (first == "video" && parts.count >= 2 && parts[1] == "playlist"))
         case let site where site.hasPrefix("music.yandex."):
-            return yandexTrackID(url) == nil && ["album", "users", "artist"].contains(first)
+            return yandexTrackID(url) == nil && ["album", "users", "artist", "playlists"].contains(first)
         case SpotifyLink.host:
             switch SpotifyLink.kind(of: url) {
             case .album?, .playlist?: return true

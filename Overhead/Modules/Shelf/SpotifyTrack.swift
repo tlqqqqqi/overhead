@@ -1,10 +1,10 @@
 import Foundation
 
-/// What Spotify says about one track, read without an account or an API key.
-struct SpotifyTrack: Equatable, Sendable {
+/// What a streaming service (Spotify, Yandex Music) says about one track, read without an account or an API key.
+struct StreamedTrack: Equatable, Sendable {
     var id: String
     var title: String
-    /// nil when only oEmbed answered (it gives the title alone).
+    /// nil when unknown: Spotify's oEmbed gives the title alone.
     var artist: String?
     /// Seconds; nil when unknown.
     var duration: Int?
@@ -12,9 +12,9 @@ struct SpotifyTrack: Equatable, Sendable {
 
 /// Reads a track's title and artist. A fake in tests.
 @MainActor
-protocol SpotifyTrackReading: AnyObject {
+protocol StreamedTrackReading: AnyObject {
     /// nil when nothing could be read.
-    func track(_ id: String) async -> SpotifyTrack?
+    func track(_ id: String) async -> StreamedTrack?
 }
 
 /// The two public sources: the track page's Open Graph tags (title, artist, duration) and
@@ -23,22 +23,22 @@ protocol SpotifyTrackReading: AnyObject {
 enum SpotifyTrackInfo {
     /// The track page's `music.song` Open Graph block; nil for any other page (the "not
     /// available" page is `website`).
-    static func parsePage(_ html: String, id: String) -> SpotifyTrack? {
+    static func parsePage(_ html: String, id: String) -> StreamedTrack? {
         let tags = metaTags(html)
         guard tags["og:type"] == "music.song", let title = tags["og:title"], !title.isEmpty else { return nil }
         // og:description reads "Artist · Album · Song · Year".
         let described = tags["og:description"]?.components(separatedBy: " \u{00B7} ").first
         let artist = (tags["music:musician_description"] ?? described).flatMap { $0.isEmpty ? nil : $0 }
         let duration = tags["music:duration"].flatMap { Int($0) }
-        return SpotifyTrack(id: id, title: title, artist: artist, duration: duration)
+        return StreamedTrack(id: id, title: title, artist: artist, duration: duration)
     }
 
     /// `{"title": ..., "provider_name": "Spotify", ...}`.
-    static func parseOEmbed(_ json: String, id: String) -> SpotifyTrack? {
+    static func parseOEmbed(_ json: String, id: String) -> StreamedTrack? {
         guard let object = try? JSONSerialization.jsonObject(with: Data(json.utf8)),
               let title = ((object as? [String: Any])?["title"] as? String).flatMap({ $0.isEmpty ? nil : $0 })
         else { return nil }
-        return SpotifyTrack(id: id, title: title)
+        return StreamedTrack(id: id, title: title)
     }
 
     /// `<meta property|name="..." content="...">` in either attribute order, entities decoded.
@@ -70,7 +70,7 @@ enum SpotifyTrackInfo {
     }
 }
 
-extension SpotifyTrack {
+extension StreamedTrack {
     init(id: String, title: String) {
         self.init(id: id, title: title, artist: nil, duration: nil)
     }
@@ -80,7 +80,7 @@ extension SpotifyTrack {
 /// name, no cookies, nothing about the user sent. At most `maxBytes` of an answer are read (the
 /// page's head is all that is wanted), and reading and parsing run off the main actor.
 @MainActor
-final class SpotifyWebReader: SpotifyTrackReading {
+final class SpotifyWebReader: StreamedTrackReading {
     typealias Fetch = @Sendable (URLRequest) async throws -> (Data, URLResponse)
 
     nonisolated static let userAgent = "Mozilla/5.0"
@@ -107,14 +107,14 @@ final class SpotifyWebReader: SpotifyTrackReading {
         return (data, response)
     }
 
-    func track(_ id: String) async -> SpotifyTrack? {
+    func track(_ id: String) async -> StreamedTrack? {
         let fetch = self.fetch
         return await Task.detached(priority: .utility) {
             await Self.read(id, fetch: fetch)
         }.value
     }
 
-    nonisolated private static func read(_ id: String, fetch: Fetch) async -> SpotifyTrack? {
+    nonisolated private static func read(_ id: String, fetch: Fetch) async -> StreamedTrack? {
         let page = URL(string: "https://\(SpotifyLink.host)/track/\(id)")!
         if let html = await text(page, fetch: fetch), let track = SpotifyTrackInfo.parsePage(html, id: id) { return track }
         var oEmbed = URLComponents()
@@ -126,7 +126,8 @@ final class SpotifyWebReader: SpotifyTrackReading {
         return SpotifyTrackInfo.parseOEmbed(json, id: id)
     }
 
-    nonisolated private static func text(_ url: URL, fetch: Fetch) async -> String? {
+    /// A page or answer as text; nil unless it came back 200.
+    nonisolated static func text(_ url: URL, fetch: Fetch) async -> String? {
         var request = URLRequest(url: url, timeoutInterval: timeout)
         request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
         request.httpShouldHandleCookies = false

@@ -176,7 +176,10 @@ struct ArtworkResolverTests {
         #expect(second == image)
         #expect(http.requests.count == 2)
 
-        // A new session (a new resolver) finds it on disk.
+        // A new session (a new resolver) finds it on disk, once the background write is done.
+        let saved = ArtworkDiskCache(directory: directory, limit: 200)
+        let key = ArtworkResolver.key(artist: "Band", title: "Song A", album: "Record")
+        for _ in 0..<200 where saved.read(key) == nil { try? await Task.sleep(for: .milliseconds(10)) }
         let fresh = ArtworkResolver(
             http: http, cache: ArtworkDiskCache(directory: directory, limit: 200), country: "US", timeout: {}
         )

@@ -8,6 +8,8 @@ struct ShelfModuleLinkSourcesTests {
     private let temp: TempDir
     private let downloader = FakeDownloaders()
     private let links = FakeLinks()
+    private let yandex = FakeSpotifyReader()
+    private let searcher = FakeMusicSearcher()
     private let shell = ContextRecorder()
     private let options = DownloadOptionsStore()
     private let module: ShelfModule
@@ -19,9 +21,13 @@ struct ShelfModuleLinkSourcesTests {
         module = ShelfModule(
             store: ShelfStore(root: temp.url.appendingPathComponent("Shelf"), now: { clock.now }, bootTime: { clock.bootTime }),
             drags: FakeDragWatcher(), sharing: FakeSharing(), previewer: FakePreviewer(),
-            makeDownloader: downloader.make, makeProber: FakeProbers().make, links: links, options: options
+            makeDownloader: downloader.make, makeProber: FakeProbers().make, links: links, options: options,
+            yandexReader: yandex, musicSearcher: searcher
         )
         module.attach(shell.context)
+        yandex.answer = StreamedTrack(id: "4878838", title: "Evening Song", artist: "Some Band", duration: 221)
+        searcher.results = ["ytm-aaaa001"]
+        searcher.details = ["ytm-aaaa001": MusicMatch(id: "ytm-aaaa001", title: "Evening Song", artist: "Some Band", duration: 221)]
     }
 
     @Test func aYandexMusicTrackCardStartsOnAudio() throws {
@@ -34,9 +40,10 @@ struct ShelfModuleLinkSourcesTests {
     }
 
     /// The remembered kind stays what the user last chose for a video; the audio format is kept.
-    @Test func itsAudioDefaultIsNotRememberedForTheNextVideo() throws {
+    @Test func itsAudioDefaultIsNotRememberedForTheNextVideo() async throws {
         links.text = track
         module.pasteLink()
+        await module.settle()
         let card = try #require(module.downloads.cards.first)
         var chosen = card.options
         chosen.audioFormat = .mp3
