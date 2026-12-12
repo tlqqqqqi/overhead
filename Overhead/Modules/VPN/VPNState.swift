@@ -194,6 +194,12 @@ struct VPNState {
         ownOff = (id, time)
     }
 
+    /// Our Off for this service was refused: the service stays as it was, so a later
+    /// disconnect is a real drop again.
+    mutating func offRefused(_ id: String) {
+        if ownOff?.id == id { ownOff = nil }
+    }
+
     /// The VPN tab is on screen: the user has seen it.
     mutating func tabShown() {
         dropped = nil

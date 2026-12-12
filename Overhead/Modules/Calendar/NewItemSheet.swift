@@ -264,6 +264,12 @@ struct NewItemDraft: Equatable, Sendable {
                             location: original.location, url: original.url)
         }
         let url = link
+        // The field showed the link of an event that also has a location: a new link or an
+        // emptied field changes the link only, never the room behind it.
+        if let kept = original?.location, original?.url != nil, url != nil || text.isEmpty {
+            return NewEvent(title: trimmedTitle, start: start, end: end, isAllDay: isAllDay, calendarID: calendarID,
+                            location: kept, url: url)
+        }
         return NewEvent(title: trimmedTitle, start: start, end: end, isAllDay: isAllDay, calendarID: calendarID,
                         location: url == nil && !text.isEmpty ? text : nil, url: url)
     }

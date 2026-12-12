@@ -111,6 +111,27 @@ final class SpotifyAwareSource: NowPlayingSource {
     private var coverAskedFor: String?
     /// The running cover download (tests await it).
     private(set) var coverTask: Task<Void, Never>?
+    /// When Spotify last played (a playing notice, or the pause that ended playing).
+    private var spotifyPlayedAt: Date?
+    /// When each of the system's other players last played, as reports show it.
+    private var systemPlayedAt: [String: Date] = [:]
+    /// Bumped by every notice, taken seek and stop: a position read that started before the
+    /// last bump may be older than what is shown, so it is dropped.
+    private var noticeRevision = 0
+    /// Counts starts and stops, so a command answered after a stop schedules nothing.
+    private var session = 0
+    /// A previous that restarts the song sends no notice (measured), so after a scripted
+    /// previous or next Spotify's own position is read this long later.
+    static let playbackReadDelay: TimeInterval = 0.5
+    /// A seek made in Spotify sends no notice and the system record keeps a wrong position
+    /// (measured), so while the widget is on screen Spotify's position is read this often.
+    static let closePlaybackInterval: TimeInterval = 1.5
+    /// A read that differs from the shown position by more than this moves the bar.
+    static let positionTolerance: TimeInterval = 1
+    private var closely = false
+    private var playbackPoll: ShellCancellable?
+    /// A position read is out; no second one is queued behind it.
+    private var readingPlayback = false
 
     init(
         inner: NowPlayingSource,
@@ -136,7 +157,10 @@ final class SpotifyAwareSource: NowPlayingSource {
 
     func start(_ handler: @escaping @MainActor (SourceEvent) -> Void) {
         self.handler = handler
+        session += 1
         notices.start { [weak self] in
+            if $0.state == .playing || self?.notice?.state == .playing { self?.spotifyPlayedAt = $0.at }
+            self?.noticeRevision += 1
             self?.notice = $0
             self?.emit()
             self?.readShuffle()
@@ -145,6 +169,10 @@ final class SpotifyAwareSource: NowPlayingSource {
         inner.start { [weak self] event in
             guard let self else { return }
             if case .update(let track) = event {
+                if let track, track.bundleIdentifier != SpotifyNotice.bundleIdentifier,
+                   track.isPlaying || (self.reported?.isPlaying == true && self.reported?.bundleIdentifier == track.bundleIdentifier) {
+                    self.systemPlayedAt[track.bundleIdentifier] = self.date()
+                }
                 self.reported = track
                 self.emit()
             } else {
@@ -157,6 +185,13 @@ final class SpotifyAwareSource: NowPlayingSource {
         inner.stop()
         notices.stop()
         handler = nil
+        playbackRead?.cancel()
+        playbackRead = nil
+        playbackPoll?.cancel()
+        playbackPoll = nil
+        closely = false
+        noticeRevision += 1
+        session += 1
     }
 
     /// The system cannot set Spotify's shuffle, so while Spotify is the player shuffle goes
@@ -166,8 +201,13 @@ final class SpotifyAwareSource: NowPlayingSource {
         // command failed "not supported by the current now playing application"), so its own
         // scripting carries the transport; the system is the fallback.
         if command.isTransport, shownIsSpotify, isSpotifyRunning() {
+            let session = session
             scripting.transport(command) { [weak self] done in
-                if !done { self?.inner.send(command) }
+                guard let self else { return }
+                guard done else { return self.inner.send(command) }
+                if command == .previous || command == .next, self.session == session, self.handler != nil {
+                    self.schedulePlaybackRead()
+                }
             }
             return
         }
@@ -206,9 +246,56 @@ final class SpotifyAwareSource: NowPlayingSource {
                 notice.at = self.date()
                 self.notice = notice
             }
+            self.noticeRevision += 1
             self.emit()
         }
     }
+
+    /// Reads Spotify's position once, a moment after a skip; it corrects the same song only
+    /// (another song comes with its own notice).
+    private func schedulePlaybackRead() {
+        playbackRead?.cancel()
+        playbackRead = scheduler.schedule(at: clock() + Self.playbackReadDelay) { [weak self] in
+            self?.playbackRead = nil
+            self?.readPlayback()
+        }
+    }
+
+    /// Reads Spotify's position now and again every `closePlaybackInterval` while the widget
+    /// is on screen.
+    private func pollPlayback() {
+        readPlayback()
+        playbackPoll = scheduler.schedule(at: clock() + Self.closePlaybackInterval) { [weak self] in
+            guard let self else { return }
+            self.playbackPoll = nil
+            if self.closely { self.pollPlayback() }
+        }
+    }
+
+    /// Asks Spotify where it is; for the shown song, a position off by more than
+    /// `positionTolerance` replaces the notice's. The play state stays with the notices.
+    private func readPlayback() {
+        guard handler != nil, shownIsSpotify, isSpotifyRunning(), !readingPlayback else { return }
+        readingPlayback = true
+        let revision = noticeRevision
+        scripting.readPlayback { [weak self] answer in
+            guard let self else { return }
+            self.readingPlayback = false
+            guard self.noticeRevision == revision, let answer, answer.state != .stopped, var notice = self.notice,
+                  notice.state != .stopped, answer.name == notice.title else { return }
+            let now = self.date()
+            if let position = notice.position {
+                let shown = position + (notice.state == .playing ? now.timeIntervalSince(notice.at) : 0)
+                guard abs(shown - answer.position) > Self.positionTolerance else { return }
+            }
+            notice.position = answer.position
+            notice.at = now
+            self.notice = notice
+            self.emit()
+        }
+    }
+
+    private var playbackRead: ShellCancellable?
 
     func refresh() {
         inner.refresh()
@@ -218,6 +305,11 @@ final class SpotifyAwareSource: NowPlayingSource {
     func watchClosely(_ on: Bool) {
         inner.watchClosely(on)
         if on { readShuffle() }
+        guard on != closely else { return }
+        closely = on
+        playbackPoll?.cancel()
+        playbackPoll = nil
+        if on { pollPlayback() }
     }
 
     /// Asks Spotify for the playing song's cover once per song; used only when Spotify's
@@ -274,8 +366,21 @@ final class SpotifyAwareSource: NowPlayingSource {
     private func emit() {
         // A paused Spotify the system has not picked up yet (just opened) is still the player;
         // one that quit is not.
-        let notice = notice.flatMap { $0.state == .playing || reported != nil || isSpotifyRunning() ? $0 : nil }
-        var track = Self.merge(reported: reported, notice: notice, pausedCounts: reported == nil && notice != nil)
+        // Nor does one that quit take the place of another app the system still reports.
+        let otherApp = reported.map { $0.bundleIdentifier != SpotifyNotice.bundleIdentifier } ?? false
+        let notice = notice.flatMap { notice in
+            if isSpotifyRunning() { return notice }
+            return !otherApp && (notice.state == .playing || reported != nil) ? notice : nil
+        }
+        // A Spotify that quit without a stopped notice never displaces a player still there.
+        let spotifyPlayedLast = isSpotifyRunning() && spotifyPlayedAt.map { spotify in
+            guard let bundle = reported?.bundleIdentifier, let system = systemPlayedAt[bundle] else { return true }
+            return spotify > system
+        } ?? false
+        var track = Self.merge(
+            reported: reported, notice: notice, pausedCounts: reported == nil && notice != nil,
+            spotifyPlayedLast: spotifyPlayedLast
+        )
         if let shuffle, track?.bundleIdentifier == SpotifyNotice.bundleIdentifier {
             track = Self.applying(shuffle, to: track)
         }
@@ -305,14 +410,19 @@ final class SpotifyAwareSource: NowPlayingSource {
     }
 
     /// `pausedCounts`: with no system record, a paused notice still shows (Spotify runs).
-    static func merge(reported: NowPlaying?, notice: SpotifyNotice?, pausedCounts: Bool = false) -> NowPlaying? {
+    /// `spotifyPlayedLast`: Spotify played after the system's other player did, so with both
+    /// paused Spotify is shown.
+    static func merge(
+        reported: NowPlaying?, notice: SpotifyNotice?, pausedCounts: Bool = false, spotifyPlayedLast: Bool = false
+    ) -> NowPlaying? {
         guard let notice else { return reported }
         let reportedIsSpotify = reported?.bundleIdentifier == SpotifyNotice.bundleIdentifier
         if notice.state == .stopped { return reportedIsSpotify ? nil : reported }
         if let reported, !reportedIsSpotify {
-            // Another app has the system's attention; Spotify takes over only by playing while
-            // that app is paused.
-            return reported.isPlaying || notice.state != .playing ? reported : track(from: notice, system: nil)
+            // Another app has the system's attention; Spotify takes over by playing while that
+            // app is paused, or, both paused, by having played last.
+            if reported.isPlaying { return reported }
+            return notice.state == .playing || spotifyPlayedLast ? track(from: notice, system: nil) : reported
         }
         if reported == nil, notice.state != .playing, !pausedCounts { return nil }
         return track(from: notice, system: reported)
@@ -360,6 +470,9 @@ protocol SpotifyScripting: AnyObject {
     func setPosition(_ seconds: TimeInterval, _ done: @escaping @MainActor (Bool) -> Void)
     /// The current track's name and `artwork url`; nil when Spotify cannot be asked.
     func readCover(_ done: @escaping @MainActor ((name: String, url: URL)?) -> Void)
+    /// `player state`, `player position` and the current track's name; nil when Spotify cannot
+    /// be asked.
+    func readPlayback(_ done: @escaping @MainActor (SpotifyPlayback?) -> Void)
     /// Play, pause, next or previous; answers whether Spotify took it.
     func transport(_ command: NowPlayingCommand, _ done: @escaping @MainActor (Bool) -> Void)
 }
@@ -401,6 +514,30 @@ final class AppleScriptSpotify: SpotifyScripting {
             tell \(Self.app) to return (name of current track) & (ASCII character 31) & (artwork url of current track)
         end if
         """, parse: Self.parseCover) { (cover: SpotifyCover?) in done(cover.map { ($0.name, $0.url) }) }
+    }
+
+    /// The position goes as whole milliseconds: a real as text follows the user's decimal
+    /// separator.
+    func readPlayback(_ done: @escaping @MainActor (SpotifyPlayback?) -> Void) {
+        run("""
+        if \(Self.app) is running then
+            tell \(Self.app) to return (player state as text) & (ASCII character 31) & ((round (player position * 1000)) as integer as text) & (ASCII character 31) & (name of current track)
+        end if
+        """, parse: Self.parsePlayback, done)
+    }
+
+    /// `player state`, the position in milliseconds and the track's name, split by ASCII 31.
+    nonisolated static func parsePlayback(_ text: String) -> SpotifyPlayback? {
+        let fields = Self.fields(text)
+        guard fields.count == 3, let millis = Int(fields[1]) else { return nil }
+        let state: SpotifyNotice.State
+        switch fields[0] {
+        case "playing": state = .playing
+        case "paused": state = .paused
+        case "stopped": state = .stopped
+        default: return nil
+        }
+        return SpotifyPlayback(state: state, position: TimeInterval(millis) / 1000, name: fields[2])
     }
 
     func transport(_ command: NowPlayingCommand, _ done: @escaping @MainActor (Bool) -> Void) {
@@ -480,6 +617,14 @@ extension NowPlayingCommand {
         default: false
         }
     }
+}
+
+/// Spotify's answer about what it plays and where.
+struct SpotifyPlayback: Equatable, Sendable {
+    var state: SpotifyNotice.State
+    /// Seconds.
+    var position: TimeInterval
+    var name: String
 }
 
 /// Spotify's answer about the current track's cover.

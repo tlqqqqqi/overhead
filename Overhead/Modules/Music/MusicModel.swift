@@ -242,7 +242,10 @@ final class MusicModel {
         rereadGeneration += 1
         guard let new else { return }
         scheduleRereads(of: new.trackKey)
-        guard let artist = new.artist, !artist.isEmpty, let resolver else { return }
+        // A local video (QuickTime) is never searched for online: its name is private and its
+        // frame is its cover.
+        guard new.bundleIdentifier != QuickTimeState.bundleIdentifier,
+              let artist = new.artist, !artist.isEmpty, let resolver else { return }
         let key = new.trackKey
         lookupTask = Task { [weak self] in
             guard !Task.isCancelled else { return }

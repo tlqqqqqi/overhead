@@ -220,7 +220,14 @@ final class WeatherModule: NotchModule {
                 target = (place.coordinate, place.name)
             } catch {
                 guard mine == generation else { return }
-                status = (error as? WeatherError) == .placeNotFound ? .cityNotFound : .failed
+                if (error as? WeatherError) == .placeNotFound {
+                    // The report is for another place: never shown under a city not found.
+                    report = nil
+                    defaults.removeObject(forKey: Keys.report)
+                    status = .cityNotFound
+                } else {
+                    status = .failed
+                }
                 return
             }
             // A typed city never asks for location access.

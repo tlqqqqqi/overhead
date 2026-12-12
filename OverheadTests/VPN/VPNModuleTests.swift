@@ -195,6 +195,22 @@ struct VPNModuleControlTests {
         #expect(rig.module.pendingLabel == nil)
     }
 
+    /// Audit: a refused Off left our Off mark set, so the next real drop was taken for ours
+    /// and never alerted.
+    @Test func aRefusedOffDoesNotHideTheNextRealDrop() async {
+        let rig = VPNModuleRig()
+        await rig.set(incy.id, VPNFixture.connected())
+        await rig.poll(times: 2)
+        await rig.source.update { $0.stopAccepted = false }
+        rig.module.turnOff()
+        await rig.module.settle()
+        await rig.poll(times: 2)
+        // The connection really drops later.
+        await rig.set(incy.id, VPNFixture.off)
+        await rig.poll(times: 12)
+        #expect(!rig.module.liveItems.isEmpty)
+    }
+
     @Test func noConnectionAfterFifteenSecondsShowsTheError() async {
         let rig = VPNModuleRig()
         await rig.poll()

@@ -52,7 +52,27 @@ final class FakeSpotifyScripting: SpotifyScripting {
 
     func transport(_ command: NowPlayingCommand, _ done: @escaping @MainActor (Bool) -> Void) {
         transports.append(command)
-        done(transportWorks)
+        if holds { held.append { [unowned self] in done(self.transportWorks) } } else { done(transportWorks) }
+    }
+
+    /// What `player state`, `player position` and the current track's name answer; nil when
+    /// Spotify cannot be asked.
+    var playback: SpotifyPlayback?
+    private(set) var playbackReads = 0
+
+    /// While on, playback reads and transport commands wait for `answerHeld()`.
+    var holds = false
+    private var held: [@MainActor () -> Void] = []
+
+    func answerHeld() {
+        let pending = held
+        held = []
+        pending.forEach { $0() }
+    }
+
+    func readPlayback(_ done: @escaping @MainActor (SpotifyPlayback?) -> Void) {
+        playbackReads += 1
+        if holds { held.append { [unowned self] in done(self.playback) } } else { done(playback) }
     }
 
     private(set) var positions: [TimeInterval] = []
@@ -65,7 +85,9 @@ final class FakeSpotifyScripting: SpotifyScripting {
 
 private let at = Date(timeIntervalSince1970: 1_000)
 
-private func notice(_ state: SpotifyNotice.State, _ title: String = "SUNDAY!", position: TimeInterval = 13.7) -> SpotifyNotice {
+private func notice(
+    _ state: SpotifyNotice.State, _ title: String = "SUNDAY!", position: TimeInterval = 13.7, at: Date = at
+) -> SpotifyNotice {
     SpotifyNotice(state: state, title: title, artist: "THE EXAMPLES!", album: "SUNDAY!", duration: 91.03, position: position, at: at)
 }
 
@@ -83,7 +105,8 @@ struct SpotifyAwareSourceTests {
 
     private func make(
         spotifyRunning: Bool = false, scripting: FakeSpotifyScripting? = nil, scheduler: SchedulerSpy = SchedulerSpy(),
-        http: FakeHTTPClient = FakeHTTPClient()
+        http: FakeHTTPClient = FakeHTTPClient(), now: @escaping () -> Date = { at },
+        running: (() -> Bool)? = nil
     ) -> (SpotifyAwareSource, FakeNowPlayingSource, FakeSpotifyNotices, () -> [SourceEvent]) {
         let inner = FakeNowPlayingSource()
         let notices = FakeSpotifyNotices()
@@ -91,7 +114,7 @@ struct SpotifyAwareSourceTests {
         unanswered.state = nil
         let source = SpotifyAwareSource(
             inner: inner, notices: notices, scripting: scripting ?? unanswered,
-            scheduler: scheduler, clock: { 0 }, http: http, isSpotifyRunning: { spotifyRunning }
+            scheduler: scheduler, clock: { 0 }, http: http, isSpotifyRunning: running ?? { spotifyRunning }, date: now
         )
         Self.kept.append(source)
         var events: [SourceEvent] = []
@@ -150,7 +173,7 @@ struct SpotifyAwareSourceTests {
     }
 
     @Test func anotherPlayingAppIsLeftAlone() {
-        let (_, inner, notices, events) = make()
+        let (_, inner, notices, events) = make(spotifyRunning: true)
         notices.post(notice(.paused))
         var youtube = track("Video", playing: true)
         youtube.bundleIdentifier = "com.brave.Browser.app.youtube"
@@ -317,9 +340,9 @@ struct SpotifyAwareSourceTests {
         notices.post(notice(.playing))
         source.send(.setShuffle(true))
         #expect(try #require(last(events())).shuffle == .tracks)
+        let confirm = try #require(scheduler.live.last)
         source.watchClosely(true)  // a read still answers off
         #expect(try #require(last(events())).shuffle == .tracks)
-        let confirm = try #require(scheduler.live.last)
         #expect(confirm.deadline >= 1)
         scripting.state?.isOn = true
         confirm.action()
@@ -355,6 +378,232 @@ struct SpotifyAwareSourceTests {
         source.send(.previous)
         #expect(scripting.transports == [.pause, .play, .next, .previous])
         #expect(inner.commands.isEmpty)
+    }
+
+    /// Previous at 2:02 restarted the song in Spotify (0:00) while the notch
+    /// kept 2:02: a restart of the same song sends no notice. After a scripted previous or next,
+    /// Spotify's own position is read once and corrects the same song.
+    @Test func previousThatRestartsTheSongShowsSpotifysNewPosition() throws {
+        let scripting = FakeSpotifyScripting()
+        let scheduler = SchedulerSpy()
+        var now = at.addingTimeInterval(122)
+        let (source, _, notices, events) = make(spotifyRunning: true, scripting: scripting, scheduler: scheduler, now: { now })
+        notices.post(notice(.playing, position: 0))
+        source.send(.previous)
+        scripting.playback = SpotifyPlayback(state: .playing, position: 0.4, name: "SUNDAY!")
+        now = at.addingTimeInterval(123)
+        try #require(scheduler.live.last).action()
+        let shown = try #require(last(events()))
+        #expect(shown.elapsed == 0.4)
+        #expect(shown.timestamp == now)
+        #expect(shown.isPlaying)
+        #expect(scripting.playbackReads == 1)
+    }
+
+    /// A read that names another song (next moved on) changes nothing; its notice does.
+    @Test func aPlaybackReadForAnotherSongChangesNothing() throws {
+        let scripting = FakeSpotifyScripting()
+        let scheduler = SchedulerSpy()
+        let (source, _, notices, events) = make(spotifyRunning: true, scripting: scripting, scheduler: scheduler)
+        notices.post(notice(.playing, position: 50))
+        source.send(.next)
+        scripting.playback = SpotifyPlayback(state: .playing, position: 0.2, name: "MACARENA!")
+        try #require(scheduler.live.last).action()
+        let shown = try #require(last(events()))
+        #expect(shown.title == "SUNDAY!")
+        #expect(shown.elapsed == 50)
+    }
+
+    /// Apple Music paused earlier, Spotify played and was
+    /// paused: the notch switched to Apple Music. With both paused, the one that played last
+    /// is shown.
+    @Test func withBothPausedThePlayerThatPlayedLastIsShown() throws {
+        var now = at
+        let (_, inner, notices, events) = make(spotifyRunning: true, now: { now })
+        var music = track("Song", artist: "Band", playing: true)
+        music.bundleIdentifier = "com.apple.Music"
+        inner.emit(.update(music))
+        music.isPlaying = false
+        now = at.addingTimeInterval(10)
+        inner.emit(.update(music))
+        notices.post(notice(.playing, at: at.addingTimeInterval(20)))
+        notices.post(notice(.paused, at: at.addingTimeInterval(30)))
+        now = at.addingTimeInterval(31)
+        inner.emit(.update(music))
+        #expect(try #require(last(events())).bundleIdentifier == SpotifyNotice.bundleIdentifier)
+        #expect(try #require(last(events())).isPlaying == false)
+        // Apple Music plays again and pauses: it played last now.
+        now = at.addingTimeInterval(40)
+        music.isPlaying = true
+        inner.emit(.update(music))
+        music.isPlaying = false
+        now = at.addingTimeInterval(50)
+        inner.emit(.update(music))
+        #expect(try #require(last(events())).bundleIdentifier == "com.apple.Music")
+    }
+
+    /// A rewind made in Spotify's own window did not move the notch: Spotify
+    /// sends no notice on a seek and the system record keeps a wrong position (measured). While
+    /// the widget is on screen Spotify's position is read every 1.5 s; a drift over a second
+    /// moves the bar, a matching answer changes nothing.
+    @Test func whileTheWidgetIsOpenASeekMadeInSpotifyIsFollowed() throws {
+        let scripting = FakeSpotifyScripting()
+        let scheduler = SchedulerSpy()
+        var now = at.addingTimeInterval(20)
+        let (source, _, notices, events) = make(spotifyRunning: true, scripting: scripting, scheduler: scheduler, now: { now })
+        notices.post(notice(.playing, position: 10))
+        scripting.playback = SpotifyPlayback(state: .playing, position: 90, name: "SUNDAY!")
+        source.watchClosely(true)
+        #expect(try #require(last(events())).elapsed == 90)
+        #expect(try #require(last(events())).timestamp == now)
+        // On course: no new report.
+        let count = events().count
+        now = now.addingTimeInterval(1.5)
+        scripting.playback = SpotifyPlayback(state: .playing, position: 91.6, name: "SUNDAY!")
+        let poll = try #require(scheduler.live.last)
+        #expect(poll.deadline == SpotifyAwareSource.closePlaybackInterval)
+        scheduler.fire(until: poll.deadline)
+        #expect(events().count == count)
+        // Rewound in Spotify.
+        scripting.playback = SpotifyPlayback(state: .playing, position: 5, name: "SUNDAY!")
+        try #require(scheduler.live.last).action()
+        #expect(try #require(last(events())).elapsed == 5)
+    }
+
+    /// Review: a read that started before a newer notice is older than it and is dropped.
+    @Test func aPositionReadOvertakenByANoticeIsDropped() throws {
+        let scripting = FakeSpotifyScripting()
+        scripting.holds = true
+        let scheduler = SchedulerSpy()
+        let (source, _, notices, events) = make(spotifyRunning: true, scripting: scripting, scheduler: scheduler)
+        notices.post(notice(.playing, position: 10))
+        source.watchClosely(true)
+        notices.post(notice(.paused, position: 10))
+        scripting.playback = SpotifyPlayback(state: .playing, position: 80, name: "SUNDAY!")
+        scripting.answerHeld()
+        let shown = try #require(last(events()))
+        #expect(shown.elapsed == 10)
+        #expect(!shown.isPlaying)
+    }
+
+    /// Review: a skip that completes after a stop reads nothing.
+    @Test func aSkipThatCompletesAfterAStopReadsNothing() {
+        let scripting = FakeSpotifyScripting()
+        scripting.holds = true
+        let scheduler = SchedulerSpy()
+        let (source, _, notices, _) = make(spotifyRunning: true, scripting: scripting, scheduler: scheduler)
+        notices.post(notice(.playing))
+        source.send(.previous)
+        source.stop()
+        scripting.answerHeld()
+        scheduler.fire(until: 10)
+        scripting.answerHeld()
+        #expect(scripting.playbackReads == 0)
+    }
+
+    @Test func closingTheWidgetStopsReadingSpotifysPosition() {
+        let scripting = FakeSpotifyScripting()
+        let scheduler = SchedulerSpy()
+        let (source, _, notices, _) = make(spotifyRunning: true, scripting: scripting, scheduler: scheduler)
+        notices.post(notice(.playing))
+        source.watchClosely(true)
+        #expect(scripting.playbackReads == 1)
+        source.watchClosely(false)
+        #expect(scheduler.live.isEmpty)
+    }
+
+    @Test func anotherPlayersPositionIsNeverAskedOfSpotify() {
+        let scripting = FakeSpotifyScripting()
+        let (source, inner, _, _) = make(spotifyRunning: true, scripting: scripting)
+        var music = track("Song", playing: true)
+        music.bundleIdentifier = "com.apple.Music"
+        inner.emit(.update(music))
+        source.watchClosely(true)
+        #expect(scripting.playbackReads == 0)
+    }
+
+    @Test func spotifysPlaybackAnswerIsParsed() {
+        #expect(AppleScriptSpotify.parsePlayback("paused\u{1F}0\u{1F}Humanity\n")
+            == SpotifyPlayback(state: .paused, position: 0, name: "Humanity"))
+        #expect(AppleScriptSpotify.parsePlayback("playing\u{1F}122417\u{1F}A\u{1F}B")?.position == nil)
+        #expect(AppleScriptSpotify.parsePlayback("playing\u{1F}122417\u{1F}Song")?.position == 122.417)
+        #expect(AppleScriptSpotify.parsePlayback("playing\u{1F}1,5\u{1F}Song") == nil)
+    }
+
+    /// Review: Spotify paused, then quit without a stopped notice: the paused Apple Music is
+    /// shown and takes the commands.
+    @Test func aSpotifyThatQuitNeverDisplacesAPausedPlayer() throws {
+        var now = at
+        var running = true
+        let scripting = FakeSpotifyScripting()
+        let (source, inner, notices, events) = make(scripting: scripting, now: { now }, running: { running })
+        var music = track("Song", artist: "Band", playing: true)
+        music.bundleIdentifier = "com.apple.Music"
+        inner.emit(.update(music))
+        music.isPlaying = false
+        now = at.addingTimeInterval(10)
+        inner.emit(.update(music))
+        notices.post(notice(.playing, at: at.addingTimeInterval(20)))
+        notices.post(notice(.paused, at: at.addingTimeInterval(30)))
+        running = false
+        inner.emit(.update(music))
+        #expect(try #require(last(events())).bundleIdentifier == "com.apple.Music")
+        source.send(.play)
+        #expect(inner.commands == [.play])
+        #expect(scripting.transports.isEmpty)
+    }
+
+    /// Review: a Spotify that quit while its last notice said playing does not take the place
+    /// of a paused player either.
+    @Test func aSpotifyThatQuitWhilePlayingNeverDisplacesAPausedPlayer() throws {
+        var running = true
+        let (_, inner, notices, events) = make(running: { running })
+        var music = track("Song", artist: "Band", playing: false)
+        music.bundleIdentifier = "com.apple.Music"
+        notices.post(notice(.playing))
+        running = false
+        inner.emit(.update(music))
+        #expect(try #require(last(events())).bundleIdentifier == "com.apple.Music")
+    }
+
+    /// Review: a skip answered after a stop and a new start belongs to the old session.
+    @Test func aSkipAnsweredInANewSessionReadsNothing() {
+        let scripting = FakeSpotifyScripting()
+        scripting.holds = true
+        let scheduler = SchedulerSpy()
+        let (source, _, notices, _) = make(spotifyRunning: true, scripting: scripting, scheduler: scheduler)
+        notices.post(notice(.playing))
+        source.send(.previous)
+        source.stop()
+        source.start { _ in }
+        notices.post(notice(.playing))
+        scripting.answerHeld()
+        #expect(scheduler.live.isEmpty)
+    }
+
+    /// Review: each other player keeps its own last play, so another app in between does not
+    /// make Spotify look newer than Apple Music.
+    @Test func everyOtherPlayerKeepsItsOwnLastPlay() throws {
+        var now = at
+        let (_, inner, notices, events) = make(spotifyRunning: true, now: { now })
+        notices.post(notice(.playing, at: at.addingTimeInterval(20)))
+        notices.post(notice(.paused, at: at.addingTimeInterval(30)))
+        var music = track("Song", artist: "Band", playing: true)
+        music.bundleIdentifier = "com.apple.Music"
+        var browser = track("Video", playing: true)
+        browser.bundleIdentifier = "com.brave.Browser"
+        now = at.addingTimeInterval(40)
+        inner.emit(.update(music))
+        music.isPlaying = false
+        now = at.addingTimeInterval(50)
+        inner.emit(.update(music))
+        now = at.addingTimeInterval(60)
+        inner.emit(.update(browser))
+        browser.isPlaying = false
+        now = at.addingTimeInterval(70)
+        inner.emit(.update(browser))
+        inner.emit(.update(music))
+        #expect(try #require(last(events())).bundleIdentifier == "com.apple.Music")
     }
 
     @Test func aFailedScriptedTransportFallsBackToTheSystem() {

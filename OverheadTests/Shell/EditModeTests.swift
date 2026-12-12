@@ -325,6 +325,27 @@ struct EditModeTests {
 
     // MARK: Through the host into Settings
 
+    /// Audit: a click that opens a hidden tab (the Agents tab for an approval) held the panel
+    /// and released it at once, which dropped the tab again. The tab stays while the panel is
+    /// open and goes once it has closed.
+    @Test func aHiddenTabOpenedByAClickStaysUntilThePanelCloses() {
+        let f = ShellEditFixture(withHost: true)
+        f.controller.beginEditing()
+        f.controller.removeTab(.system)
+        f.controller.endEditing(.done)
+        f.pointerAway()
+        f.advance(by: 2)
+        #expect(f.controller.shell.state != .open)
+        f.controller.holdOpen(true, showing: .system)
+        f.controller.holdOpen(false)
+        #expect(f.controller.sections.map(\.id).contains(.system))
+        #expect(f.controller.selection.selected == .system)
+        f.advance(by: 2)
+        #expect(f.controller.shell.state != .open)
+        f.advance(by: 1)  // the close animation
+        #expect(!f.controller.sections.map(\.id).contains(.system))
+    }
+
     @Test func removingAndRestoringATabWritesSettings() {
         let f = ShellEditFixture(withHost: true)
         f.controller.beginEditing()

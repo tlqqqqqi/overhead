@@ -179,6 +179,25 @@ struct NewItemDraftTests {
         #expect(draft.newEvent().url == nil)
     }
 
+    /// Audit: an event with a room and a link shows the link; changing the link erased the
+    /// room. A new link keeps the room; clearing the link keeps it too.
+    @Test func changingTheLinkOfAnEventWithARoomKeepsTheRoom() {
+        let start = date(5, 10)
+        let event = CalendarEvent(
+            key: OccurrenceKey(eventID: "e", occurrence: start), title: "Standup", start: start, end: start + 1800,
+            isAllDay: false, calendarID: "cal-1", color: CalendarColor(red: 0, green: 0, blue: 1, alpha: 1),
+            location: "Room 4", url: URL(string: "https://meet.example.com/old"), notes: nil
+        )
+        var draft = NewItemDraft(editing: event)
+        #expect(draft.location == "https://meet.example.com/old")
+        draft.location = "https://meet.example.com/new"
+        #expect(draft.newEvent().url == URL(string: "https://meet.example.com/new"))
+        #expect(draft.newEvent().location == "Room 4")
+        draft.location = ""
+        #expect(draft.newEvent().url == nil)
+        #expect(draft.newEvent().location == "Room 4")
+    }
+
     @Test func aTimedTaskSavesItsDayAndTimeInTheZoneAnUntimedOneOnlyTheDay() {
         var draft = NewItemDraft(kind: .task, now: date(5, 10), day: nil, calendar: cal)
         draft.title = " Call the bank "

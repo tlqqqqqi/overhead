@@ -139,6 +139,23 @@ struct WeatherModuleTests {
         #expect(r.module.status == .cityNotFound)
     }
 
+    /// Audit: after a city that is not found, the previous city's weather stayed on screen.
+    @Test func anUnknownCityDropsThePreviousCitysReport() async {
+        let r = rig(city: "Berlin")
+        r.module.usageChanged(true)
+        await r.module.settle()
+        #expect(r.module.report != nil)
+        r.http.geocoding = WeatherFixture.noPlaceJSON
+        r.module.setCity("Nowhereville")
+        await r.module.settle()
+        await r.module.refresh(maxAge: 0)
+        #expect(r.module.status == .cityNotFound)
+        #expect(r.module.report == nil)
+        // A relaunch does not bring the old city back either.
+        let relaunched = rig(defaults: r.defaults, city: "Nowhereville")
+        #expect(relaunched.module.report == nil)
+    }
+
     @Test func aFailedFetchKeepsTheLastReportAndRetryFetches() async {
         let r = rig()
         r.module.usageChanged(true)

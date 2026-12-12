@@ -609,6 +609,7 @@ final class VPNModule: NotchModule {
             guard let live = self, !live.stopped, !Task.isCancelled else { return }
             let accepted = await source.stop(service.id)
             guard let self, !self.stopped else { return }
+            if !accepted { self.state.offRefused(service.id) }
             if !accepted, self.operation == .stopping(service, at: now) {
                 self.operation = nil
                 self.failure = .stopRefused(service.name)

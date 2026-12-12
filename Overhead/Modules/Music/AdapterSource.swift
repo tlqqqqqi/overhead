@@ -510,6 +510,12 @@ final class AdapterSource: NowPlayingSource {
 /// and the exit go through one ordered path: the exit is delivered only after stdout and stderr
 /// reached their end (or a second after the process ended, if a pipe stays open), so no line
 /// is lost behind it. The tail of stderr is kept for diagnosis.
+///
+/// Once the exit is delivered (or the launch failed) the readers stop, the lifeline is closed
+/// and both handlers are dropped: callers keep the process in their exit handler
+/// (`AdapterSource.runOnce`), and a handler kept here made a cycle that leaked three pipe ends
+/// per run until launches failed with EBADF. The pipes close when they are freed, never by
+/// hand, so a read already under way never meets a closed descriptor.
 @MainActor
 final class FoundationLineProcess: LineProcess {
     private var process: Process?
@@ -551,6 +557,12 @@ final class FoundationLineProcess: LineProcess {
         let delivery = delivery
         delivery.onLine = onLine
         delivery.onExit = onExit
+        let lifelineWrite = lifeline?.fileHandleForWriting
+        delivery.cleanup = {
+            output.fileHandleForReading.readabilityHandler = nil
+            errors.fileHandleForReading.readabilityHandler = nil
+            try? lifelineWrite?.close()
+        }
         output.fileHandleForReading.readabilityHandler = { handle in
             let chunk = handle.availableData
             if chunk.isEmpty {
@@ -576,7 +588,12 @@ final class FoundationLineProcess: LineProcess {
             delivery.ended(exit)
             DispatchQueue.global().asyncAfter(deadline: .now() + 1) { delivery.giveUpWaiting() }
         }
-        try process.run()
+        do {
+            try process.run()
+        } catch {
+            delivery.abandon()
+            throw error
+        }
         if let lifeline {
             try? lifeline.fileHandleForReading.close()
             self.lifeline = lifeline.fileHandleForWriting
@@ -608,6 +625,8 @@ private final class Delivery: @unchecked Sendable {
     private var delivered = false
     nonisolated(unsafe) var onLine: (@MainActor (String) -> Void)?
     nonisolated(unsafe) var onExit: (@MainActor (ProcessExit) -> Void)?
+    /// Closes the pipes and the lifeline; run once, after the exit is delivered.
+    nonisolated(unsafe) var cleanup: (@Sendable () -> Void)?
 
     var errorTail: String {
         lock.withLock { String(decoding: errorBytes, as: UTF8.self) }
@@ -639,12 +658,34 @@ private final class Delivery: @unchecked Sendable {
     func ended(_ exit: ProcessExit) { lock.withLock { self.exit = exit; deliverIfDone(force: false) } }
     func giveUpWaiting() { lock.withLock { deliverIfDone(force: true) } }
 
+    /// The launch failed: nothing will be delivered, and nothing held here may keep the
+    /// process or its pipes alive.
+    func abandon() {
+        let cleanup = lock.withLock {
+            delivered = true
+            let cleanup = self.cleanup
+            onLine = nil
+            onExit = nil
+            self.cleanup = nil
+            return cleanup
+        }
+        cleanup?()
+    }
+
     /// Called under the lock.
     private func deliverIfDone(force: Bool) {
         guard !delivered, let exit, force || (outputDone && errorsDone), let onExit else { return }
         delivered = true
+        // Dropped here, so nothing the handlers hold (the process, its pipes) outlives the run.
+        let cleanup = cleanup
+        self.onLine = nil
+        self.onExit = nil
+        self.cleanup = nil
         DispatchQueue.main.async {
-            MainActor.assumeIsolated { onExit(exit) }
+            MainActor.assumeIsolated {
+                cleanup?()
+                onExit(exit)
+            }
         }
     }
 }

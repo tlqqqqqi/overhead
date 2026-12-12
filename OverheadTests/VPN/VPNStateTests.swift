@@ -313,6 +313,14 @@ struct VPNDropTests {
         #expect(rig.state.dropped?.serviceID == VPNFixture.incy.id)
     }
 
+    @Test func aRefusedOffIsNotOurs() {
+        var rig = VPNStateRig.incyConnected()
+        rig.state.turningOff(VPNFixture.incy.id, at: rig.now)
+        rig.state.offRefused(VPNFixture.incy.id)
+        rig.hold([:], for: 11)
+        #expect(rig.state.dropped?.serviceID == VPNFixture.incy.id)
+    }
+
     @Test func aNewOnClearsOurOff() {
         var rig = VPNStateRig.incyConnected()
         rig.state.turningOff(VPNFixture.incy.id, at: rig.now)

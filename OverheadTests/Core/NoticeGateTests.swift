@@ -250,7 +250,9 @@ struct NoticeGateTests {
         shelf.context?.holdPanelOpen(true, showing: .shelf)
         #expect(controller.selection.selected == .shelf)
         shelf.context?.holdPanelOpen(false)
-        #expect(controller.sections.map(\.id) == [.home, .music])
+        // Released, it stays while the panel is open; it goes once the panel has closed
+        // (EditModeTests.aHiddenTabOpenedByAClickStaysUntilThePanelCloses).
+        #expect(controller.sections.map(\.id) == [.home, .music, .shelf])
     }
 
     @Test func tabsFollowTheConfiguredOrder() {

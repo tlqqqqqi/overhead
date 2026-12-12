@@ -70,6 +70,19 @@ struct MusicArtworkTests {
         #expect(art.image === module.model.artwork)
     }
 
+    /// Audit: a QuickTime video's filename went to the iTunes search as a song title. A local
+    /// video is never looked up online; its frame is its cover.
+    @Test func aQuickTimeVideoIsNeverLookedUpOnline() async {
+        let (_, source, resolver, _) = make()
+        let video = QuickTimeAwareSource.track(
+            from: QuickTimeState(name: "private-meeting.mov", isPlaying: true, currentTime: 1, duration: 60, path: "/tmp/private-meeting.mov"),
+            at: Date(), artwork: nil
+        )
+        source.emit(.update(video))
+        await settle(until: { !resolver.calls.isEmpty })
+        #expect(resolver.calls.isEmpty)
+    }
+
     @Test func withoutPlayerArtworkTheCoverIsLookedUpByArtistTitleAndAlbum() async throws {
         let (module, source, resolver, spy) = make()
         source.emit(.update(track("Song A")))

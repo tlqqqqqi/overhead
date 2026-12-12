@@ -296,10 +296,8 @@ final class PanelController {
         guard notchInPanel != nil else { return }
         isHeldOpen = held
         guard held else {
-            if heldHiddenSection != nil {
-                heldHiddenSection = nil
-                publishSections()
-            }
+            // A hidden tab the hold showed stays while the panel is open (a click that opens
+            // it releases at once) and goes when the panel has closed.
             recheckPointer()
             return
         }
@@ -584,6 +582,10 @@ final class PanelController {
                 var transaction = Transaction()
                 transaction.disablesAnimations = true
                 withTransaction(transaction) { self?.selection.closeAnimationFinished() }
+                if let self, self.heldHiddenSection != nil, !self.isHeldOpen {
+                    self.heldHiddenSection = nil
+                    self.publishSections()
+                }
             }
         }
         if isOpen != wasOpen { onPresentationChange?() }

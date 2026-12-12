@@ -685,6 +685,10 @@ final class YtDlpDownloader: VideoDownloading {
     private var job = 0
     private var isCancelled = false
     private var file: URL?
+    /// Files the run finished before `file`, each with the codec yt-dlp printed for it: a post
+    /// with several videos is a playlist to yt-dlp even with --no-playlist (an X post), and
+    /// each is kept.
+    private var earlierFiles: [(url: URL, codec: String?)] = []
     private var errors: [String] = []
     private var progress = DownloadProgress()
     private let log: (String) -> Void
@@ -701,6 +705,8 @@ final class YtDlpDownloader: VideoDownloading {
     private var transcriber: YtDlpTranscriber?
     /// The video codec yt-dlp printed for the item; VP9 is converted to MP4 after the run.
     private var downloadedCodec: String?
+    /// The codec printed for `file`.
+    private var fileCodec: String?
     private let converter: MP4Converter
     /// The MP4 conversion after the download; the downloader is running while it lasts.
     private var conversion: Task<Void, Never>?
@@ -792,12 +798,14 @@ final class YtDlpDownloader: VideoDownloading {
         let current = job
         isCancelled = false
         file = nil
+        earlierFiles = []
         errors = []
         progress = DownloadProgress()
         traced = 0
         traceLines = 0
         finishing = false
         downloadedCodec = nil
+        fileCodec = nil
         launch(tools: tools, arguments: arguments, job: current, onEvent: onEvent)
     }
 
@@ -864,7 +872,12 @@ final class YtDlpDownloader: VideoDownloading {
                 Self.logger.info("progress \(line, privacy: .public) -> \(fraction.map { String(format: "%.3f", $0) } ?? "nil", privacy: .public) of \(self.progress.size ?? -1)")
             }
             onEvent(.progress(fraction, size: progress.size))
-        case let .file(url): file = url
+        case let .file(url):
+            if let file, file != url, !earlierFiles.contains(where: { $0.url == file }) {
+                earlierFiles.append((file, fileCodec))
+            }
+            file = url
+            fileCodec = downloadedCodec
         case .finishing:
             guard !finishing else { return }
             finishing = true
@@ -902,6 +915,10 @@ final class YtDlpDownloader: VideoDownloading {
             removeJobFolder()
             log("Video download failed (yt-dlp exit \(status)):\n" + errors.joined(separator: "\n"))
             onEvent(.failed(YtDlpOutput.failure(from: errors, browser: browser)))
+        } else if let file, let jobFolder, file.path.hasPrefix(jobFolder.path + "/"), !earlierFiles.isEmpty {
+            let all = earlierFiles.filter { $0.url.path.hasPrefix(jobFolder.path + "/") } + [(file, fileCodec)]
+            earlierFiles = []
+            publishSeveral(all, from: jobFolder, job: job, onEvent: onEvent)
         } else if let file, let jobFolder, file.path.hasPrefix(jobFolder.path + "/") {
             publishVideo(file, from: jobFolder, job: job, onEvent: onEvent)
         } else if let file {
@@ -926,6 +943,85 @@ final class YtDlpDownloader: VideoDownloading {
     /// An H.264 or AV1 MP4 (by the codec yt-dlp printed) is published as it is; anything else
     /// goes through `MP4Converter` as a second phase on the card. Only the published MP4 ever
     /// reaches the destination; the job folder goes whatever the outcome.
+    /// Several videos from one run (a post with several): each is made an MP4 by the same
+    /// rules as one, inside the job folder, and all are published together at the end, so a
+    /// cancel or a failure before then leaves nothing in the destination. The card shows the
+    /// last.
+    private func publishSeveral(
+        _ files: [(url: URL, codec: String?)], from jobFolder: URL, job current: Int,
+        onEvent: @escaping @MainActor (DownloadEvent) -> Void
+    ) {
+        let staging = jobFolder.appendingPathComponent("ready", isDirectory: true)
+        let needsConversion = files.contains { !MP4Conversion.isReady(codec: $0.codec, container: $0.url.pathExtension) }
+        guard needsConversion else {
+            publishStaged(files.map(\.url), job: current, onEvent: onEvent)
+            return
+        }
+        shownConversion = -1
+        onEvent(.progress(nil, size: nil, converting: true))
+        let converter = converter
+        let main: @Sendable (@escaping @MainActor () -> Void) -> Void = { work in
+            DispatchQueue.main.async { MainActor.assumeIsolated { work() } }
+        }
+        // One bar for every conversion: each reports its own 0...1.
+        let total = Double(files.filter { !MP4Conversion.isReady(codec: $0.codec, container: $0.url.pathExtension) }.count)
+        conversion = Task { [weak self] in
+            var ready: [URL] = []
+            var done = 0.0
+            do {
+                try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: true)
+                for file in files {
+                    try Task.checkCancellation()
+                    if MP4Conversion.isReady(codec: file.codec, container: file.url.pathExtension) {
+                        ready.append(file.url)
+                    } else {
+                        let before = done
+                        ready.append(try await converter.makeMP4(file.url, job: jobFolder, into: staging) { fraction in
+                            main { self?.converted((before + fraction) / total, job: current, onEvent: onEvent) }
+                        })
+                        done += 1
+                    }
+                }
+            } catch {
+                self?.conversionEnded(.failure(error), job: current, onEvent: onEvent)
+                return
+            }
+            self?.severalConverted(ready, job: current, onEvent: onEvent)
+        }
+    }
+
+    private func severalConverted(_ ready: [URL], job: Int, onEvent: @escaping @MainActor (DownloadEvent) -> Void) {
+        guard job == self.job, conversion != nil else { return }
+        conversion = nil
+        guard !isCancelled else {
+            removeJobFolder()
+            onEvent(.cancelled)
+            return
+        }
+        publishStaged(ready, job: job, onEvent: onEvent)
+    }
+
+    /// Moves every made MP4 into the destination, then removes the job folder. One that cannot
+    /// be saved fails the card, naming how many were saved.
+    private func publishStaged(_ files: [URL], job: Int, onEvent: @MainActor (DownloadEvent) -> Void) {
+        var published: [URL] = []
+        for file in files {
+            do {
+                published.append(try MP4Converter.publish(file, into: folder))
+            } catch {
+                log("Publishing \(file.lastPathComponent) failed: \(error)")
+            }
+        }
+        removeJobFolder()
+        if published.count == files.count, let last = published.last {
+            onEvent(.finished(last))
+        } else {
+            onEvent(.failed(DownloadFailure(
+                "Saved \(published.count) of \(files.count) videos in \(folder.lastPathComponent)"
+            )))
+        }
+    }
+
     private func publishVideo(_ file: URL, from jobFolder: URL, job current: Int, onEvent: @escaping @MainActor (DownloadEvent) -> Void) {
         if MP4Conversion.isReady(codec: downloadedCodec, container: file.pathExtension) {
             let published = Result(catching: { try MP4Converter.publish(file, into: folder) })

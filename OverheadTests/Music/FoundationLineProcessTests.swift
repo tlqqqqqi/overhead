@@ -52,6 +52,71 @@ struct FoundationLineProcessTests {
         #expect(record.lines.last == "line 1999")
     }
 
+    /// The descriptors this test process holds open.
+    private static func openDescriptors() throws -> Int {
+        try FileManager.default.contentsOfDirectory(atPath: "/dev/fd").count
+    }
+
+    /// Runs `count` short children the way `AdapterSource.runOnce` does: the exit handler keeps
+    /// the process, to read its error output. Answers how many of them are still alive.
+    private func runLikeTheAdapter(count: Int, endsWithParent: Bool) async throws -> Int {
+        final class Weak { weak var process: FoundationLineProcess? }
+        var alive: [Weak] = []
+        var exits = 0
+        for _ in 0..<count {
+            let process = FoundationLineProcess(endsWithParent: endsWithParent)
+            let ref = Weak()
+            ref.process = process
+            alive.append(ref)
+            try process.launch(
+                executable: URL(filePath: "/bin/sh"),
+                arguments: ["-c", "echo line; echo err >&2"],
+                onLine: { _ in },
+                onExit: { [process] _ in
+                    _ = process.errorOutput
+                    exits += 1
+                }
+            )
+        }
+        for _ in 0..<400 where exits < count {
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(exits == count)
+        return alive.filter { $0.process != nil }.count
+    }
+
+    @Test(arguments: [false, true])
+    func aFinishedRunIsFreedAndClosesItsPipes(endsWithParent: Bool) async throws {
+        // Warm up Foundation's own descriptors before counting.
+        _ = try await runLikeTheAdapter(count: 1, endsWithParent: endsWithParent)
+        let before = try Self.openDescriptors()
+        let alive = try await runLikeTheAdapter(count: 20, endsWithParent: endsWithParent)
+        #expect(alive == 0)
+        // Twenty leaked runs held sixty pipe ends; the slack covers other tests running
+        // children at the same time.
+        #expect(try Self.openDescriptors() - before < 30)
+    }
+
+    /// Review: a launch that fails keeps nothing alive either.
+    @Test func aFailedLaunchIsFreed() throws {
+        final class Weak { weak var process: FoundationLineProcess? }
+        let ref = Weak()
+        do {
+            let process = FoundationLineProcess()
+            ref.process = process
+            #expect(throws: (any Error).self) {
+                try process.launch(
+                    executable: URL(filePath: "/nonexistent/adapter"),
+                    arguments: [],
+                    onLine: { _ in },
+                    onExit: { [process] _ in _ = process.errorOutput }
+                )
+            }
+        }
+        #expect(ref.process == nil)
+    }
+
     @Test func theTailOfTheErrorOutputIsKept() async throws {
         let record = try await run(#"echo first >&2; echo 'Failed to load framework' >&2; exit 1"#)
         #expect(record.exit == .exited(1))

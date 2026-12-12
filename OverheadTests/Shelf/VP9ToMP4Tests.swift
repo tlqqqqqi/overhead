@@ -487,6 +487,112 @@ struct YtDlpDownloaderConversionTests {
         #expect(runner.runs.count == 1)
     }
 
+    /// Audit: an X post with several videos is a playlist to yt-dlp even with --no-playlist
+    /// (measured in yt-dlp 2026.11.23); only the last file was kept and the job folder with the
+    /// others was removed. Every file is saved; the card shows the last.
+    @Test func everyVideoOfAPostWithSeveralIsSaved() async throws {
+        let downloader = downloader()
+        downloader.start(link) { log.record($0) }
+        let job = try #require(jobFolder)
+        let first = job.appendingPathComponent("post #1 [a].mp4")
+        let second = job.appendingPathComponent("post #2 [b].mp4")
+        try Data("one".utf8).write(to: first)
+        try Data("two".utf8).write(to: second)
+        let run = try #require(runner.runs.first)
+        run.stdout("\(MP4Conversion.codecTag)avc1.640028")
+        run.stdout("OVH-FILE \(first.path)")
+        run.stdout("\(MP4Conversion.codecTag)avc1.640028")
+        run.stdout("OVH-FILE \(second.path)")
+        run.exit(0)
+        await drainMain()
+        #expect(folderContents == ["post #1 [a].mp4", "post #2 [b].mp4"])
+        #expect(log.events.last == .finished(temp.url.appendingPathComponent("post #2 [b].mp4")))
+    }
+
+    /// A run that left an H.264 MP4 and then a VP9 MKV (two videos of one post).
+    private func downloadTwo(_ downloader: YtDlpDownloader) throws {
+        downloader.start(link) { log.record($0) }
+        let job = try #require(jobFolder)
+        let first = job.appendingPathComponent("post #1 [a].mp4")
+        let second = job.appendingPathComponent("post #2 [b].mkv")
+        try Data("one".utf8).write(to: first)
+        try Data("two".utf8).write(to: second)
+        let run = try #require(runner.runs.first)
+        run.stdout("\(MP4Conversion.codecTag)avc1.640028")
+        run.stdout("OVH-FILE \(first.path)")
+        run.stdout("\(MP4Conversion.codecTag)vp09.00.40.08")
+        run.stdout("OVH-FILE \(second.path)")
+        run.exit(0)
+    }
+
+    /// Review: every video of a post goes through the MP4 rules, and none reaches the
+    /// destination before all are ready.
+    @Test func severalVideosAreEachMadeMP4AndPublishedTogether() async throws {
+        let downloader = downloader()
+        try downloadTwo(downloader)
+        try await waitForRuns(2)
+        #expect(folderContents.allSatisfy { $0.hasPrefix(MP4Conversion.jobPrefix) })
+        MP4ConversionCommandTests.probeJSON.split(separator: "\n").forEach { runner.runs[1].stdout(String($0)) }
+        runner.runs[1].exit(0)
+        try await waitForRuns(3)
+        let ffmpeg = runner.runs[2]
+        try Data("h264".utf8).write(to: URL(fileURLWithPath: try #require(ffmpeg.arguments.last)))
+        #expect(folderContents.allSatisfy { $0.hasPrefix(MP4Conversion.jobPrefix) })
+        ffmpeg.exit(0)
+        try await waitForEnd()
+        #expect(folderContents == ["post #1 [a].mp4", "post #2 [b].mp4"])
+        #expect(log.events.last == .finished(temp.url.appendingPathComponent("post #2 [b].mp4")))
+    }
+
+    /// Review: two videos to convert share one bar; the second does not stall at the first's
+    /// end.
+    @Test func twoConversionsShareOneBar() async throws {
+        let downloader = downloader()
+        downloader.start(link) { log.record($0) }
+        let job = try #require(jobFolder)
+        let run = try #require(runner.runs.first)
+        for name in ["post #1 [a].mkv", "post #2 [b].mkv"] {
+            let file = job.appendingPathComponent(name)
+            try Data(name.utf8).write(to: file)
+            run.stdout("\(MP4Conversion.codecTag)vp09.00.40.08")
+            run.stdout("OVH-FILE \(file.path)")
+        }
+        run.exit(0)
+        for index in 0..<2 {
+            try await waitForRuns(2 + index * 2)
+            MP4ConversionCommandTests.probeJSON.split(separator: "\n").forEach { runner.runs[1 + index * 2].stdout(String($0)) }
+            runner.runs[1 + index * 2].exit(0)
+            try await waitForRuns(3 + index * 2)
+            let ffmpeg = runner.runs[2 + index * 2]
+            ffmpeg.stdout("out_time_us=6250000")
+            ffmpeg.stdout("progress=continue")
+            await drainMain()
+            try Data("h264".utf8).write(to: URL(fileURLWithPath: try #require(ffmpeg.arguments.last)))
+            ffmpeg.exit(0)
+        }
+        try await waitForEnd()
+        #expect(log.events.contains(.progress(0.25, size: nil, converting: true)))
+        #expect(log.events.contains(.progress(0.75, size: nil, converting: true)))
+        #expect(folderContents == ["post #1 [a].mp4", "post #2 [b].mp4"])
+    }
+
+    /// Review: a cancel during the conversion of a later video leaves nothing, the earlier
+    /// ready video included.
+    @Test func cancellingSeveralVideosKeepsNone() async throws {
+        let downloader = downloader()
+        try downloadTwo(downloader)
+        try await waitForRuns(2)
+        MP4ConversionCommandTests.probeJSON.split(separator: "\n").forEach { runner.runs[1].stdout(String($0)) }
+        runner.runs[1].exit(0)
+        try await waitForRuns(3)
+        downloader.cancel()
+        await drainMain()
+        runner.runs[2].exit(255)
+        try await waitForEnd()
+        #expect(log.events.last == .cancelled)
+        #expect(folderContents.isEmpty)
+    }
+
     @Test func aRepeatDownloadNeverReplacesTheEarlierFile() async throws {
         try Data("mine".utf8).write(to: temp.url.appendingPathComponent("clip [x].mp4"))
         let downloader = downloader()
