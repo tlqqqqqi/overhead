@@ -16,11 +16,9 @@ final class VPNModule: NotchModule {
         static let lastService = "module.vpn.lastService"
     }
 
-    static let droppedNotice = Notice(id: "vpn.dropped", title: "Connection dropped in the shoulders",
-                                      defaultOn: true, kind: .live)
     static let droppedPeekNotice = Notice(id: "vpn.dropped.peek", title: "Peek when the connection drops",
                                           defaultOn: true, kind: .peek)
-    var notices: [Notice] { [Self.droppedNotice, Self.droppedPeekNotice] }
+    var notices: [Notice] { [Self.droppedPeekNotice] }
 
     /// Seconds between polls while a widget or the tab shows, and while nothing does.
     static let visibleInterval: TimeInterval = 1
@@ -647,13 +645,6 @@ final class VPNModule: NotchModule {
         turnOn(service)
     }
 
-    /// Reconnect from the shoulder, for the service whose alert showed it: only while the
-    /// alert is still that service's and it is listed and enabled.
-    func reconnect(serviceID: String) {
-        guard state.dropped?.serviceID == serviceID, let service = reconnectService, service.id == serviceID else { return }
-        turnOn(service)
-    }
-
     // MARK: What the views read
 
     var pendingLabel: String? {
@@ -677,30 +668,19 @@ final class VPNModule: NotchModule {
 
     // MARK: Shell
 
-    static let peekKey = "live.vpnDropped"
+    static let peekKey = "vpn.dropped"
 
-    /// Tells the shell when the alert appeared or went; a cleared alert also withdraws its
-    /// queued peek.
+    /// A new drop is announced once, with a peek; it takes no shoulder. A cleared one withdraws
+    /// its queued peek.
     private func published(droppedBefore: VPNDrop?) {
         guard state.dropped != droppedBefore else { return }
-        if droppedBefore != nil, state.dropped == nil { context?.withdrawPeek(Self.peekKey) }
+        if let drop = state.dropped {
+            context?.peek(PeekItem(key: Self.peekKey, text: "VPN dropped - \(drop.name)", symbol: "lock.open.fill",
+                                   tint: .red, section: .vpn, notice: Self.droppedPeekNotice.id))
+        } else {
+            context?.withdrawPeek(Self.peekKey)
+        }
         context?.changed()
-    }
-
-    var liveItems: [LiveItem] {
-        guard let drop = state.dropped else { return [] }
-        let serviceID = drop.serviceID
-        return [LiveItem(
-            feature: LiveFeature(kind: .vpnDropped),
-            shoulder: ShoulderContent(lead: .symbol("lock.open.fill"), trail: .value("VPN off"), tint: .red, oneSided: true),
-            peek: PeekItem(key: Self.peekKey, text: "VPN dropped - \(drop.name)", symbol: "lock.open.fill", tint: .red,
-                           section: .vpn, notice: Self.droppedPeekNotice.id),
-            action: reconnectService == nil ? nil
-                : ShoulderAction(symbol: "arrow.clockwise", label: "Reconnect") { [weak self] in
-                    self?.reconnect(serviceID: serviceID)
-                },
-            notice: Self.droppedNotice.id
-        )]
     }
 
     var section: ModuleSection? {

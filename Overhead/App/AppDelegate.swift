@@ -18,7 +18,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        // Deliberately nothing: a cold or login launch never opens Settings.
+        // A cold or login launch never opens Settings.
+        ShellRuntime.shared.updater?.launched()
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        ShellRuntime.shared.updater?.willQuit()
     }
 
     /// Settings comes up (or to the front, also when minimized); false tells AppKit not to run

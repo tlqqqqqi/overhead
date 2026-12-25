@@ -271,6 +271,19 @@ final class SettingsStore {
         update { $0.motion = preset.id }
     }
 
+    // MARK: Full-screen video
+
+    private static let videoNoticesKey = "shell.videoNotices"
+
+    /// What may still peek over a full-screen video.
+    var videoNotices: VideoNotices {
+        string(Self.videoNoticesKey).flatMap(VideoNotices.init) ?? .urgent
+    }
+
+    func setVideoNotices(_ choice: VideoNotices) {
+        set(Self.videoNoticesKey, .string(choice.rawValue))
+    }
+
     // MARK: Module values
 
     func value(_ key: String) -> SettingValue? { document.values[key] }

@@ -360,23 +360,18 @@ struct VPNOwnOffTests {
 /// F and G.
 @MainActor
 struct VPNControlSafetyTests {
-    @Test func aStaleReconnectNeverStartsTheServiceDroppedLater() async throws {
+    @Test func reconnectStartsTheServiceDroppedLast() async {
         let rig = VPNModuleRig()
         await rig.set(VPNFixture.incy.id, VPNFixture.connected())
         await rig.poll(times: 2)
         await rig.set(VPNFixture.incy.id, VPNFixture.off)
         await rig.poll(times: 11)
-        let old = try #require(rig.module.liveItems.first?.action)
         await rig.set(VPNFixture.happ.id, VPNFixture.connected())
         await rig.poll(times: 2)
         await rig.set(VPNFixture.happ.id, VPNFixture.off)
         await rig.poll(times: 11)
         #expect(rig.module.state.dropped?.serviceID == VPNFixture.happ.id)
-        old.perform()
-        await rig.module.settle()
-        #expect(await rig.source.started.isEmpty)
-        // The current alert's own action still works.
-        try #require(rig.module.liveItems.first?.action).perform()
+        rig.module.reconnect()
         await rig.module.settle()
         #expect(await rig.source.started == [VPNFixture.happ.id])
     }

@@ -100,7 +100,11 @@ final class ShellRuntime {
     private(set) var shortcuts: GlobalShortcuts!
     /// Built before any module attaches. Hosted tests keep theirs in memory.
     let settings = SettingsStore(backend: ShellRuntime.isRunningTests ? InMemorySettingsBackend() : UserDefaults.standard)
+    /// Nil in hosted tests.
+    private(set) var updater: Updater?
     private var observer: NSObjectProtocol?
+    private var videoWatcher: FullScreenVideoWatcher?
+    private var spaceObserver: NSObjectProtocol?
 
     private init() {
         controller = PanelController(
@@ -132,6 +136,10 @@ final class ShellRuntime {
             tabs: { [unowned self] in self.controller.sections.map(\.id).filter { !settings.isTabHidden($0) } },
             perform: { [unowned self] in self.controller.shortcutPressed($0) }
         )
+        if !Self.isRunningTests {
+            updater = Updater.live(settings: settings, backend: UserDefaults.standard, modules: modules)
+            controller.updater = updater
+        }
         followSections()
         observer = NotificationCenter.default.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
@@ -139,13 +147,30 @@ final class ShellRuntime {
             MainActor.assumeIsolated {
                 guard !Self.isRunningTests else { return }
                 self?.controller.screensChanged()
+                self?.videoWatcher?.check()
             }
         }
         // Not during the App scene's own update: SwiftUI forbids building windows from there.
         Task { @MainActor [weak self] in
             guard !Self.isRunningTests else { return }
             self?.controller.screensChanged()
+            self?.watchFullScreenVideo()
         }
+    }
+
+    private func watchFullScreenVideo() {
+        let reader = SystemFullScreenReader()
+        let watcher = FullScreenVideoWatcher(
+            space: reader.space, holders: reader.holders, windowOwners: reader.windowOwners,
+            clock: MainActorScheduler.now, scheduler: MainActorScheduler()
+        ) { [weak self] in self?.controller.setVideoPlaying($0) }
+        videoWatcher = watcher
+        spaceObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main
+        ) { [weak watcher] _ in
+            MainActor.assumeIsolated { watcher?.check() }
+        }
+        watcher.check()
     }
 
     /// Registers the shortcuts for the pill's tabs now, and again whenever they change.

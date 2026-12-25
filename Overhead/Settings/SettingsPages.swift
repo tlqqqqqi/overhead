@@ -29,8 +29,9 @@ struct GeneralPage: View {
                     }
                     MotionPreview(preset: model.motion)
                 }
+                if let updater = model.updater { UpdatesSection(updater: updater, version: GeneralHeader.version) }
                 Section("Overhead") {
-                    LabeledContent("Version", value: GeneralHeader.version)
+                    if model.updater == nil { LabeledContent("Version", value: GeneralHeader.version) }
                     HStack {
                         RowLabel("Quit Overhead", detail: "The notch goes back to normal until you open Overhead again.")
                         Spacer()
@@ -279,6 +280,17 @@ struct NoticesPage: View {
                     }
                 } header: {
                     Text("Who gets the shoulders first")
+                }
+                Section {
+                    HStack {
+                        RowLabel("Over a full-screen video", detail: "Live activity hides. Hover the notch to open the panel.")
+                        Spacer()
+                        Picker("Over a full-screen video", selection: $model.videoNotices) {
+                            ForEach(VideoNotices.allCases, id: \.self) { Text($0.title).tag($0) }
+                        }
+                        .labelsHidden()
+                        .fixedSize()
+                    }
                 }
                 ForEach(model.notices.groups) { group in
                     Section {

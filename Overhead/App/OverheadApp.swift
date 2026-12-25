@@ -37,7 +37,7 @@ final class SettingsRuntime {
         let shell = ShellRuntime.shared
         let model = SettingsModel(
             store: shell.settings, catalogue: shell.placeholders.host, launchAtLogin: launchAtLogin,
-            shortcuts: shell.shortcuts
+            shortcuts: shell.shortcuts, updater: shell.updater
         )
         self.model = model
         presenter = SettingsPresenter(activation: AppActivation()) { SettingsWindowHost(model: model) }

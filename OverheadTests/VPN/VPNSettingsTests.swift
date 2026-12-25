@@ -2,29 +2,18 @@ import Foundation
 import Testing
 @testable import Overhead
 
-/// Connection (VPN) in Settings: the drop alert's shoulder and its peek are notices;
+/// Connection (VPN) in Settings: the drop peek is a notice;
 /// not in use, nothing is polled; resuming takes a new baseline, so a drop that happened while
 /// paused never alerts. The last used service stays session data outside the document.
 @MainActor
 struct VPNSettingsTests {
     private let incy = VPNFixture.incy
 
-    @Test func itDeclaresTheDropShoulderAndItsPeek() {
+    @Test func itDeclaresOnlyTheDropPeek() {
         let notices = VPNModuleRig().module.notices
-        #expect(notices.map(\.id) == ["vpn.dropped", "vpn.dropped.peek"])
-        #expect(notices.map(\.kind) == [.live, .peek])
+        #expect(notices.map(\.id) == ["vpn.dropped.peek"])
+        #expect(notices.map(\.kind) == [.peek])
         #expect(notices.allSatisfy { $0.defaultOn })
-    }
-
-    @Test func theDropItemCarriesBothNotices() async throws {
-        let rig = VPNModuleRig()
-        await rig.set(incy.id, VPNFixture.connected())
-        await rig.poll(times: 2)
-        await rig.set(incy.id, VPNFixture.off)
-        await rig.poll(times: 11)
-        let item = try #require(rig.module.liveItems.first)
-        #expect(item.notice == "vpn.dropped")
-        #expect(item.peek?.notice == "vpn.dropped.peek")
     }
 
     @Test func notInUseReadsNothing() async {
@@ -47,7 +36,6 @@ struct VPNSettingsTests {
         rig.module.usageChanged(true)
         rig.module.usageChanged(true)
         await rig.poll(times: 15)
-        #expect(rig.module.liveItems.isEmpty)
         #expect(rig.shell.peeks.isEmpty)
     }
 
@@ -59,7 +47,7 @@ struct VPNSettingsTests {
         await rig.poll(times: 2)
         await rig.set(incy.id, VPNFixture.off)
         await rig.poll(times: 11)
-        #expect(rig.module.liveItems.count == 1)
+        #expect(rig.shell.peeks.count == 1)
     }
 
     @Test func theLastServiceStaysOutOfTheSettingsDocument() async {

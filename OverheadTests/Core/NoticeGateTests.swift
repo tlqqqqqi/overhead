@@ -97,14 +97,14 @@ struct NoticeGateTests {
 
     @Test func theFallbackPeekOfAnUrgentItemFollowsTheLiveNotice() {
         let settings = SettingsStore(backend: InMemorySettingsBackend())
-        let module = NoticeModule("vpn")
-        module.notices = [Notice(id: "vpn.dropped", title: "", defaultOn: true, kind: .live)]
+        let module = NoticeModule("system")
+        module.notices = [Notice(id: "system.alert", title: "", defaultOn: true, kind: .live)]
         module.liveItems = [LiveItem(
-            feature: LiveFeature(kind: .vpnDropped), shoulder: ShoulderContent(lead: .symbol("shield")), notice: "vpn.dropped"
+            feature: LiveFeature(kind: .systemAlert), shoulder: ShoulderContent(lead: .symbol("cpu")), notice: "system.alert"
         )]
         let (controller, _, _, _) = make([module], settings: settings)
         #expect(isPeeking(controller))
-        settings.setNotice("vpn.dropped", on: false)
+        settings.setNotice("system.alert", on: false)
         #expect(controller.shell.state == .closed)
     }
 

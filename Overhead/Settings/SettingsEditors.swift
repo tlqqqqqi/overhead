@@ -26,17 +26,20 @@ final class SettingsModel {
     let priorities: PriorityEditor
     /// The global shortcuts; nil where the shell has none (tests).
     @ObservationIgnored let shortcuts: GlobalShortcuts?
+    /// Nil where there is no updater (tests).
+    let updater: Updater?
 
     var page: SettingsPage = .general
     /// A module whose notices Notch & Notices scrolls to ("Manage Timer notices..."), once.
     var noticeTarget: String?
 
     init(store: SettingsStore, catalogue: SettingsCatalogue, launchAtLogin: LaunchAtLogin,
-         permissions: PermissionsModel? = nil, shortcuts: GlobalShortcuts? = nil) {
+         permissions: PermissionsModel? = nil, shortcuts: GlobalShortcuts? = nil, updater: Updater? = nil) {
         self.store = store
         self.catalogue = catalogue
         self.launchAtLogin = launchAtLogin
         self.shortcuts = shortcuts
+        self.updater = updater
         self.permissions = permissions ?? .live()
         tabs = TabsEditor(store: store, catalogue: catalogue)
         home = HomeEditor(store: store, catalogue: catalogue)
@@ -50,6 +53,12 @@ final class SettingsModel {
     func isInUse(_ moduleID: String) -> Bool {
         _ = store.document
         return catalogue.isInUse(moduleID: moduleID)
+    }
+
+    /// What may still peek over a full-screen video.
+    var videoNotices: VideoNotices {
+        get { store.videoNotices }
+        set { store.setVideoNotices(newValue) }
     }
 
     var motion: MotionPreset {
@@ -286,7 +295,6 @@ final class PriorityEditor {
     static func title(_ kind: FeatureKind) -> String {
         switch kind {
         case .agentApproval: "Agent needs approval"
-        case .vpnDropped: "Connection dropped"
         case .meetingSoon: "Meeting soon"
         case .systemAlert: "CPU or memory alert"
         case .timer: "Timer"

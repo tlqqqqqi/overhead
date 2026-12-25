@@ -102,11 +102,15 @@ calls `timerFinished(originID:)` on the origin module if it adopts `TimerFinishR
 ## Live kinds
 
 `FeatureKind` (Shell/LiveLayout.swift) ranks what may sit in the closed notch; tiers 1-2 peek on
-appearing. Tier 1: `agentApproval`, `vpnDropped`. Tier 2: `meetingSoon`, `systemAlert`. Tier 3:
+appearing. Tier 1: `agentApproval`. Tier 2: `meetingSoon`, `systemAlert`. Tier 3:
 `timer`, `nowPlaying`. Tier 4: `agentWorking`, `agentFinished`, `download`, `conversion`.
 `conversion` is the Shelf's running conversions together: one progress ring (a fraction
 only when every job measures one), the count past one; its finish and failure peeks come from
 the module, not from the kind's tier.
+
+While a video plays full screen on the notch screen (`FullScreenVideoWatcher`), the shell hides
+every live kind and drops peeks whose notice `VideoNotices` does not allow; the level strip and
+hovering the panel open still work. A new urgent notice id must be added to `VideoNotices`.
 
 ## What needs the maintainer
 

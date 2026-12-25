@@ -104,6 +104,20 @@ and opens the right System Settings pane. All are optional.
 | Paste from Other Apps | Noticing a copied video link without a click |
 | Accessibility | Only if you turn on "Replace the macOS volume and brightness pop-ups" in Settings (off by default) |
 
+## Updates
+
+Overhead looks for a new release once a day. When there is one, an **Update** button appears beside
+the gear in the open panel, and in **Settings > General** with what's new. One click downloads it,
+checks it and reopens Overhead; your settings and permissions stay. If a download, a conversion or
+an agent's question is under way, it waits for that first. If the new version does not start, the
+previous one comes back by itself.
+
+- To look now: **Settings > General > Check for Updates**. The daily check has its switch there.
+- Versions up to 1.1.1 have no Update button: install the next release by hand once, as above.
+  macOS then asks for the permissions one last time.
+- If Overhead cannot replace itself (it runs from the disk image, or your account may not change
+  Applications), the button opens the release page instead.
+
 ## 6. Downloads and conversion: install yt-dlp and ffmpeg
 
 Downloading video, music and transcripts from a link, and converting video and audio, use two free

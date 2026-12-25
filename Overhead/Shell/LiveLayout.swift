@@ -2,7 +2,7 @@ import Foundation
 
 /// Every kind of live feature that can claim a place in the closed notch.
 enum FeatureKind: CaseIterable, Hashable {
-    case agentApproval, vpnDropped
+    case agentApproval
     case meetingSoon, systemAlert
     case timer, nowPlaying
     case agentWorking, agentFinished, download, conversion
@@ -10,7 +10,7 @@ enum FeatureKind: CaseIterable, Hashable {
     /// "Act now > time-critical > ambient > background". Fixed per kind: it decides who peeks.
     var tier: Int {
         switch self {
-        case .agentApproval, .vpnDropped: 1
+        case .agentApproval: 1
         case .meetingSoon, .systemAlert: 2
         case .timer, .nowPlaying: 3
         case .agentWorking, .agentFinished, .download, .conversion: 4
@@ -27,7 +27,6 @@ enum FeatureKind: CaseIterable, Hashable {
     var wireID: String {
         switch self {
         case .agentApproval: "agentApproval"
-        case .vpnDropped: "vpnDropped"
         case .meetingSoon: "meetingSoon"
         case .systemAlert: "systemAlert"
         case .timer: "timer"

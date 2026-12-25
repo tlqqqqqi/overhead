@@ -208,6 +208,11 @@ struct NotchRootView: View {
         }
     }
 
+    /// From the open body's edge to the gear.
+    private static let gearInset: CGFloat = 12
+    /// What "Update failed", the longest word on the button, needs beside the camera.
+    private static let updateButtonRoom: CGFloat = 116
+
     /// The gear beside the camera, top right of the open body, and its menu (GearMenuItem).
     /// Hidden while editing, where Done takes its place.
     @ViewBuilder
@@ -219,6 +224,12 @@ struct NotchRootView: View {
                     Color.clear
                         .contentShape(Rectangle())
                         .onTapGesture { gearMenuOpen = false }
+                }
+                if let updater = controller.updater {
+                    let room = (controller.openSize.width - notch.width) / 2 - Self.gearInset - 24
+                    UpdateButton(updater: updater, compact: room < Self.updateButtonRoom) { controller.openSettings?() }
+                        .padding(.top, (notch.height - 24) / 2)
+                        .padding(.trailing, ShellLook.earRadius + Self.gearInset + 24 + 6)
                 }
                 VStack(alignment: .trailing, spacing: 4) {
                     Button {
@@ -251,7 +262,7 @@ struct NotchRootView: View {
                     }
                 }
                 .padding(.top, (notch.height - 24) / 2)
-                .padding(.trailing, ShellLook.earRadius + 12)
+                .padding(.trailing, ShellLook.earRadius + Self.gearInset)
             }
         }
     }

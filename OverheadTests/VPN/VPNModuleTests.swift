@@ -191,7 +191,7 @@ struct VPNModuleControlTests {
         await rig.set(incy.id, VPNFixture.off)
         await rig.module.settle()
         await rig.poll(times: 12)
-        #expect(rig.module.liveItems.isEmpty)
+        #expect(rig.shell.peeks.isEmpty)
         #expect(rig.module.pendingLabel == nil)
     }
 
@@ -208,7 +208,7 @@ struct VPNModuleControlTests {
         // The connection really drops later.
         await rig.set(incy.id, VPNFixture.off)
         await rig.poll(times: 12)
-        #expect(!rig.module.liveItems.isEmpty)
+        #expect(rig.shell.peeks.count == 1)
     }
 
     @Test func noConnectionAfterFifteenSecondsShowsTheError() async {
@@ -276,40 +276,35 @@ struct VPNModuleDropTests {
         return rig
     }
 
-    @Test func aDropPublishesARedOneSidedLiveItemWithItsPeek() async throws {
+    @Test func aDropPeeksOnceAndTakesNoShoulder() async throws {
         let rig = await dropped()
-        let item = try #require(rig.module.liveItems.first)
-        #expect(rig.module.liveItems.count == 1)
-        #expect(item.feature.kind == .vpnDropped)
-        #expect(item.shoulder.lead == .symbol("lock.open.fill"))
-        #expect(item.shoulder.trail == .value("VPN off"))
-        #expect(item.shoulder.tint == .red)
-        #expect(item.shoulder.oneSided)
-        #expect(item.peek?.text == "VPN dropped - incy")
-        #expect(item.peek?.key == "live.vpnDropped")
-        #expect(item.peek?.section == .vpn)
-        #expect(rig.shell.changes > 0)
+        await rig.poll(times: 5)
+        #expect(rig.module.liveItems.isEmpty)
+        #expect(rig.shell.peeks.count == 1)
+        let peek = try #require(rig.shell.peeks.first)
+        #expect(peek.text == "VPN dropped - incy")
+        #expect(peek.key == VPNModule.peekKey)
+        #expect(peek.tint == .red)
+        #expect(peek.section == .vpn)
+        #expect(peek.notice == "vpn.dropped.peek")
     }
 
-    @Test func nothingIsLiveBeforeTheConfirmationEnds() async {
+    @Test func nothingPeeksBeforeTheConfirmationEnds() async {
         let rig = VPNModuleRig()
         await rig.set(incy.id, VPNFixture.connected())
         await rig.poll(times: 2)
         await rig.set(incy.id, VPNFixture.off)
         await rig.poll(times: 5)
-        #expect(rig.module.liveItems.isEmpty)
+        #expect(rig.shell.peeks.isEmpty)
     }
 
     @Test func reconnectStartsTheDroppedServiceAndClearsTheAlert() async throws {
         let rig = await dropped()
-        let action = try #require(rig.module.liveItems.first?.action)
-        #expect(action.symbol == "arrow.clockwise")
-        #expect(action.label == "Reconnect")
-        action.perform()
+        rig.module.reconnect()
         await rig.module.settle()
         #expect(await rig.source.started == [incy.id])
-        #expect(rig.module.liveItems.isEmpty)
-        #expect(rig.shell.withdrawn == ["live.vpnDropped"])
+        #expect(rig.module.state.dropped == nil)
+        #expect(rig.shell.withdrawn == [VPNModule.peekKey])
     }
 
     /// Reconnect starts the dropped service or nothing.
@@ -323,8 +318,6 @@ struct VPNModuleDropTests {
         rig.module.refresh()
         await rig.module.settle()
         #expect(rig.module.state.dropped?.serviceID == incy.id)
-        #expect(rig.module.liveItems.count == 1)
-        #expect(rig.module.liveItems.first?.action == nil)
         rig.module.reconnect()
         await rig.module.settle()
         #expect(await rig.source.started.isEmpty)
@@ -335,8 +328,8 @@ struct VPNModuleDropTests {
         let rig = await dropped()
         let before = rig.shell.changes
         rig.module.visibilityChanged(.full)
-        #expect(rig.module.liveItems.isEmpty)
-        #expect(rig.shell.withdrawn == ["live.vpnDropped"])
+        #expect(rig.module.state.dropped == nil)
+        #expect(rig.shell.withdrawn == [VPNModule.peekKey])
         #expect(rig.shell.changes > before)
     }
 
@@ -344,8 +337,8 @@ struct VPNModuleDropTests {
         let rig = await dropped()
         await rig.set(happ.id, VPNFixture.connected())
         await rig.poll()
-        #expect(rig.module.liveItems.isEmpty)
-        #expect(rig.shell.withdrawn == ["live.vpnDropped"])
+        #expect(rig.module.state.dropped == nil)
+        #expect(rig.shell.withdrawn == [VPNModule.peekKey])
     }
 
     @Test func aWakeFromTheSourceResetsTheBaseline() async {
@@ -357,6 +350,6 @@ struct VPNModuleDropTests {
         #expect(rig.module.wakeCount == 1)
         await rig.set(incy.id, VPNFixture.off)
         await rig.poll(times: 30)
-        #expect(rig.module.liveItems.isEmpty)
+        #expect(rig.shell.peeks.isEmpty)
     }
 }

@@ -113,7 +113,8 @@ Settings > Permissions shows each status and opens the right System Settings pan
 - **Network only for the feature you use:** your Mac's location (or the city you typed) goes
   to Open-Meteo for the weather; the playing track's artist and title go to Apple's iTunes Search
   for missing artwork; a link you paste or drop is read from its site (Spotify, Pinterest, or
-  through yt-dlp for video sites).
+  through yt-dlp for video sites). Once a day Overhead reads the newest version number from
+  GitHub; a switch in Settings > General turns that off.
 - **Agents stay local.** Approvals travel over a Unix socket on your Mac between the agent's
   hook and Overhead; nothing leaves the machine.
 

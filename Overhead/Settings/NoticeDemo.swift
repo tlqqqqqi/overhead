@@ -38,9 +38,6 @@ enum NoticeDemo {
                                   tint: .orange))
         case "system.battery":
             return .peek(PeekItem(key: "demo", text: "Battery at 15%", symbol: "exclamationmark.triangle.fill", tint: .orange))
-        case "vpn.dropped":
-            return .shoulder(ShoulderContent(lead: .symbol("lock.open.fill"), trail: .value("VPN off"), tint: .red,
-                                             oneSided: true))
         case "vpn.dropped.peek":
             return .peek(PeekItem(key: "demo", text: "VPN dropped - Happ", symbol: "lock.open.fill", tint: .red))
         case "calendar.meetingSoon":

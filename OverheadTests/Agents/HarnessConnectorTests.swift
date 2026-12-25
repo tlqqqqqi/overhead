@@ -189,6 +189,50 @@ struct HarnessConnectorTests {
         #expect(strings(in: hooks ?? [:]).contains("echo mine"))
     }
 
+    /// An older installer wrote the bridge with the home folder spelled out instead of `$HOME`:
+    /// Connect counts those hooks as there and adds no second copy (each event would reach the
+    /// notch twice, and a request answered in the terminal would leave its twin behind).
+    @Test func connectRecognisesHooksWrittenWithTheHomePathSpelledOut() throws {
+        let box = HarnessSandbox()
+        box.write(".claude/settings.json", claudeSettings)
+        try box.connector("claude").connect()
+        let spelledOut = box.read(".claude/settings.json")!
+            .replacingOccurrences(of: "$HOME", with: box.home.path)
+        box.write(".claude/settings.json", spelledOut)
+        try FileManager.default.removeItem(at: box.url("Library/Application Support/Overhead/connectors"))
+        let claude = box.connector("claude")
+        #expect(claude.isConnected)
+        #expect(try claude.plan().changes.isEmpty)
+        // Disconnect takes those hooks out too.
+        try claude.disconnect()
+        let hooks = box.json(".claude/settings.json")["hooks"] as? [String: Any]
+        #expect(!strings(in: hooks ?? [:]).contains { $0.contains("overhead-bridge.sh") })
+        #expect(strings(in: hooks ?? [:]).contains("echo mine"))
+        #expect(!box.connector("claude").isConnected)
+    }
+
+    /// Only the bridge as Overhead writes it counts: a command that merely names the script, one
+    /// under another home or one for another mode is not Overhead's hook.
+    @Test(arguments: [
+        "echo \"/tmp/Overhead/bin/overhead-bridge.sh\" permission claude",
+        "/bin/sh \"/Users/someone/Library/Application Support/Overhead/bin/overhead-bridge.sh\" permission claude",
+        "/bin/sh \"$HOME/Library/Application Support/Overhead/bin/overhead-bridge.sh\" event claude",
+    ])
+    func aLookalikeCommandDoesNotCountAsTheHook(lookalike: String) throws {
+        let box = HarnessSandbox()
+        let escaped = lookalike.replacingOccurrences(of: "\"", with: "\\\"")
+        box.write(".claude/settings.json", """
+            {"hooks": {"PermissionRequest": [{"matcher": "*", "hooks": [{"type": "command", "command": "\(escaped)"}]}]}}
+            """)
+        let claude = box.connector("claude")
+        #expect(!claude.isConnected)
+        try claude.connect()
+        let hooks = box.json(".claude/settings.json")["hooks"] as? [String: Any]
+        let permission = strings(in: hooks?["PermissionRequest"] ?? [])
+        #expect(permission.contains(command("permission", "claude")))
+        #expect(permission.contains(lookalike))
+    }
+
     /// The file before Connect already ran some of Overhead's hooks (an older installer, one
     /// event deleted by hand): Disconnect takes them out too instead of restoring them.
     @Test func disconnectNeverRestoresABackupThatRunsOverheadsHooks() throws {

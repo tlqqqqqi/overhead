@@ -214,7 +214,7 @@ struct SettingsEditorsTests {
         let editor = PriorityEditor(store: settings)
         #expect(editor.rows == FeatureKind.defaultOrder)
         #expect(editor.isDefault)
-        editor.move(fromOffsets: IndexSet(integer: 5), toOffset: 0)
+        editor.move(fromOffsets: IndexSet(integer: 4), toOffset: 0)
         #expect(settings.priorityOrder.first == .nowPlaying)
         #expect(!editor.isDefault)
         editor.moveLater(.nowPlaying)
@@ -228,7 +228,7 @@ struct SettingsEditorsTests {
         for kind in FeatureKind.allCases {
             #expect(!PriorityEditor.title(kind).isEmpty)
         }
-        #expect(PriorityEditor.title(.vpnDropped) == "Connection dropped")
+        #expect(PriorityEditor.title(.meetingSoon) == "Meeting soon")
         #expect(PriorityEditor.peeks(.agentApproval))
         #expect(!PriorityEditor.peeks(.nowPlaying))
     }

@@ -245,7 +245,7 @@ struct HarnessConnector: Identifiable {
             case let .hooks(hooks):
                 guard let root = try? readJSON(hooks).root else { return false }
                 guard let container = root.value(at: hooks.container) else { return false }
-                for entry in hooks.entries where !Self.present(entry, in: container, style: hooks.style) { return false }
+                for entry in hooks.entries where !Self.present(entry, in: container, style: hooks.style, home: environment.home.path) { return false }
             case let .copy(copy) where copy.isPlugin:
                 guard let data = try? HarnessFileState.read(environment.url(copy.path)).data,
                       let source = environment.resource(copy.resource).flatMap({ FileManager.default.contents(atPath: $0.path) })
@@ -292,7 +292,7 @@ struct HarnessConnector: Identifiable {
                         } else if !entry.createdKeys.contains(key) {
                             entry.createdKeys.append(key)
                         }
-                        guard !Self.present((key, value), in: container, style: .list) else { continue }
+                        guard !Self.present((key, value), in: container, style: .list, home: environment.home.path) else { continue }
                         list.append(value)
                         container[key] = .array(list)
                     case .named:
@@ -363,7 +363,7 @@ struct HarnessConnector: Identifiable {
                     }
                     // A backup that already ran Overhead's hooks would bring them back: merge instead.
                     if let backup = entry.backup, let old = try? HarnessFileState.read(URL(fileURLWithPath: backup)).data,
-                       let oldRoot = try? HarnessJSON.parse(old), hooks.markers.isDisjoint(with: oldRoot.allStrings) {
+                       let oldRoot = try? HarnessJSON.parse(old), hooks.markers.isDisjoint(with: oldRoot.homeAsVariable(environment.home.path).allStrings) {
                         changes.append(HarnessFileChange(path: url, kind: .config, before: before, after: old, newMode: 0o644))
                         continue
                     }
@@ -382,7 +382,8 @@ struct HarnessConnector: Identifiable {
                     switch hooks.style {
                     case .list:
                         guard case let .array(items) = value else { continue }
-                        let kept = items.filter { item in
+                        let kept = items.filter { written in
+                            let item = written.homeAsVariable(environment.home.path)
                             if candidates[key]?.contains(item) == true { removed += 1; return false }
                             if !markers.isDisjoint(with: item.allStrings) {
                                 userEdited.append("\(Self.display(url)): Overhead's \(key) entry was changed; left in place.")
@@ -543,7 +544,7 @@ struct HarnessConnector: Identifiable {
 
     /// Install.sh's rule: an entry counts as there when its list already runs the same command.
     static func present(_ entry: (key: String, value: HarnessJSONValue), in container: HarnessJSONValue,
-                        style: HarnessHooksTarget.Style) -> Bool {
+                        style: HarnessHooksTarget.Style, home: String) -> Bool {
         guard let existing = container[entry.key] else { return false }
         switch style {
         case .named:
@@ -552,7 +553,8 @@ struct HarnessConnector: Identifiable {
         case .list:
             guard case let .array(items) = existing else { return false }
             let commands = Set(entry.value.allStrings.filter { $0.contains(HarnessCatalog.bridgeMarker) })
-            return items.contains { !commands.isDisjoint(with: $0.allStrings) }
+            // The home folder spelled out (an older installer) is the same hook as `$HOME`.
+            return items.contains { !commands.isDisjoint(with: $0.homeAsVariable(home).allStrings) }
         }
     }
 
@@ -563,6 +565,18 @@ struct HarnessConnector: Identifiable {
 }
 
 extension HarnessJSONValue {
+    /// The bridge's quoted path with the home folder spelled out (an older installer) written
+    /// `$HOME`, as Overhead writes it; every other string as it is.
+    func homeAsVariable(_ home: String) -> HarnessJSONValue {
+        switch self {
+        case let .object(members): .object(members.map { .init(key: $0.key, value: $0.value.homeAsVariable(home)) })
+        case let .array(items): .array(items.map { $0.homeAsVariable(home) })
+        case let .string(text):
+            .string(text.replacingOccurrences(of: "\"\(home)/\(HarnessCatalog.bin)/", with: "\"$HOME/\(HarnessCatalog.bin)/"))
+        default: self
+        }
+    }
+
     func value(at path: [String]) -> HarnessJSONValue? {
         var current: HarnessJSONValue? = self
         for key in path { current = current?[key] }

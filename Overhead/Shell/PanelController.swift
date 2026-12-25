@@ -41,8 +41,14 @@ final class PanelController {
     /// The notch in the panel's SwiftUI coordinates, nil while hidden.
     private(set) var notchInPanel: CGRect?
     private(set) var shell = ShellMachine()
-    /// Where live features sit in the closed notch.
-    private(set) var live = LiveLayout.empty
+    /// Where live features sit in the closed notch; nowhere while a full-screen video plays.
+    var live: LiveLayout { isVideoPlaying ? .empty : layout }
+    /// The live features' places, kept up to date under a video too.
+    private var layout = LiveLayout.empty
+    /// A video plays full screen on the notch screen (`FullScreenVideoWatcher`).
+    private(set) var isVideoPlaying = false
+    /// What may still peek over it, from Settings.
+    private(set) var videoNotices = VideoNotices.urgent
     /// The open panel's sections and which one the pill shows.
     private(set) var selection = SectionSelection(sections: [])
     /// The pill's sections, Home first, as the modules offer them.
@@ -91,6 +97,8 @@ final class PanelController {
     @ObservationIgnored var onEditChange: ((EditChange) -> Void)?
     /// The gear menu's "Settings..." (the Settings window).
     @ObservationIgnored var openSettings: (() -> Void)?
+    /// The Update button beside the gear; nil where there is no updater (tests).
+    var updater: Updater?
 
     @ObservationIgnored private var hover = HoverIntent()
     @ObservationIgnored private let panelHeight: CGFloat
@@ -403,7 +411,7 @@ final class PanelController {
 
     /// `notice` is the notice it belongs to, already found on by the host.
     func requestPeek(_ item: PeekItem, notice: String? = nil) {
-        guard notchInPanel != nil else { return }
+        guard notchInPanel != nil, !isVideoPlaying || videoNotices.allows(notice) else { return }
         peekNotices[item.key] = notice
         shell.requestPeek(item, at: clock())
         syncTimers()
@@ -432,6 +440,28 @@ final class PanelController {
         syncTimers()
     }
 
+    /// A full-screen video started or ended. While it plays the live features and every peek
+    /// `videoNotices` does not allow stay hidden; hovering the notch still opens the panel, and
+    /// the level strip still answers its keys.
+    func setVideoPlaying(_ playing: Bool) {
+        guard playing != isVideoPlaying else { return }
+        isVideoPlaying = playing
+        dropPeeksOverVideo()
+    }
+
+    func setVideoNotices(_ choice: VideoNotices) {
+        guard choice != videoNotices else { return }
+        videoNotices = choice
+        dropPeeksOverVideo()
+    }
+
+    private func dropPeeksOverVideo() {
+        guard isVideoPlaying else { return }
+        let keys = Set(peekNotices.filter { !videoNotices.allows($0.value) }.keys)
+        shell.drop(keys: keys, level: false, at: clock())
+        syncTimers()
+    }
+
     private func hide() {
         isHiding = true
         defer { isHiding = false }
@@ -443,7 +473,7 @@ final class PanelController {
         selection = SectionSelection(sections: selection.sections)
         liveTimer?.cancel()
         liveTimer = nil
-        live = .empty
+        layout = .empty
         isHeldOpen = false
         if heldHiddenSection != nil {
             heldHiddenSection = nil
@@ -484,7 +514,7 @@ final class PanelController {
         reorderPending = false
         guard notchInPanel != nil else { return }
         let now = clock()
-        live = LiveLayout.resolve(previous: .empty, live: liveFeatures, order: priorityOrder, hovered: false, now: now).layout
+        layout = LiveLayout.resolve(previous: .empty, live: liveFeatures, order: priorityOrder, hovered: false, now: now).layout
         scheduleLiveExpiry(resolvedAt: now)
     }
 
@@ -492,9 +522,9 @@ final class PanelController {
         guard notchInPanel != nil else { return }
         let now = clock()
         let update = LiveLayout.resolve(
-            previous: live, live: liveFeatures, order: priorityOrder, hovered: pointerOverNotch, now: now
+            previous: layout, live: liveFeatures, order: priorityOrder, hovered: pointerOverNotch, now: now
         )
-        live = update.layout
+        layout = update.layout
         for kind in update.peeks where !silentKinds.contains(kind) {
             var item = PeekItem(key: "live.\(kind)", text: peekTexts[kind] ?? "\(kind)")
             if var whole = peekItems[kind] {

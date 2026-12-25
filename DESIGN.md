@@ -239,6 +239,9 @@ hairline `separator` only between long lists.
 - **Primary** (Allow, Connect): accent-filled capsule, 13 semibold, at most one per view.
 - **Secondary** (Deny, Cancel): `surfaceHover` capsule. Destructive text in `critical` only when
   it destroys data.
+- **Update** (beside the gear, every tab): a 22 pt accent capsule, 12 semibold, only while a newer
+  release waits; a `surfaceHover` capsule with the percentage while it downloads. An arrow alone
+  where the word has no room beside the camera.
 - **Floating controls outside the body:** `.buttonStyle(.glass)`.
 
 ### Progress

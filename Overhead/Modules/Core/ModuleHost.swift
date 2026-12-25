@@ -67,6 +67,7 @@ final class ModuleHost {
         controller.onHomeSlotsChange = { [weak self] in self?.refresh() }
         controller.setPriorityOrder(settings.priorityOrder)
         controller.motion = settings.motion
+        controller.setVideoNotices(settings.videoNotices)
         observation = settings.observe { [weak self] _ in self?.settingsChanged() }
         refresh()
     }
@@ -107,6 +108,7 @@ final class ModuleHost {
     private func settingsChanged() {
         controller.setPriorityOrder(settings.priorityOrder)
         if controller.motion != settings.motion { controller.motion = settings.motion }
+        controller.setVideoNotices(settings.videoNotices)
         refresh()
         // Off now: also out of the queue and off the screen, with the appearance peeks of live
         // items switched off.
