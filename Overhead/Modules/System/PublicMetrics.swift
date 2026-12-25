@@ -190,8 +190,9 @@ struct MemoryStats: Equatable, Sendable {
 
 // MARK: - Network
 
-/// Cumulative 64-bit byte counters of one interface (`NET_RT_IFLIST2`, `if_data64`).
-struct InterfaceCounters: Equatable, Sendable {
+/// Cumulative byte counters of one interface. From `NET_RT_IFLIST2` they are 64-bit fields that
+/// macOS rounds to 1 KB and wraps at 4 GB for apps.
+struct InterfaceCounters: Codable, Equatable, Sendable {
     var name: String
     var bytesIn: UInt64
     var bytesOut: UInt64

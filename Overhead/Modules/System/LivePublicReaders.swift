@@ -173,7 +173,8 @@ final class LiveNetworkReader: MetricReader, @unchecked Sendable {
         return value[kSCDynamicStorePropNetPrimaryInterface as String] as? String
     }
 
-    /// 64-bit counters of every interface that is up, not loopback, and has moved bytes.
+    /// Counters of every interface that is up, not loopback, and has moved bytes; good for speeds,
+    /// not for totals (`InterfaceCounters`).
     static func counters() throws -> [InterfaceCounters] {
         var mib: [Int32] = [CTL_NET, PF_ROUTE, 0, 0, NET_RT_IFLIST2, 0]
         var size = 0

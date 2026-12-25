@@ -1,9 +1,13 @@
 import Foundation
 
 // The Overall speed chart's source: the Mac's whole traffic, read every
-// second from the interface byte counters (the 64-bit NET_RT_IFLIST2 table System already
-// reads; no process is spawned, nettop is not used), VPN on or off, so the chart is full when
-// the tab opens. While the VPN is up its tunnel interface gives the share drawn on top.
+// second from the interface byte counters (the NET_RT_IFLIST2 table System already reads; no
+// process is spawned, nettop is not used), VPN on or off, so the chart is full when the tab
+// opens. While the VPN is up its tunnel interface gives the share drawn on top.
+//
+// macOS masks that table for apps: the fields are 64-bit, but the values are rounded down to
+// 1 KB and start over at 4 GB. Speeds survive that; totals do not, so the footer's Sent and
+// Received come from `netstat`, which Apple entitles to the exact counters, while the tab shows.
 
 /// One read of the counters, split into the physical interfaces and the VPN's tunnel.
 struct TrafficReading: Equatable, Sendable {
@@ -68,9 +72,41 @@ struct TrafficMeter {
     mutating func reset() { previous = nil }
 
     private static func rates(_ old: InterfaceCounters, _ new: InterfaceCounters, _ seconds: Double) -> (down: Double, up: Double)? {
-        guard let down = CounterMath.rate(from: old.bytesIn, to: new.bytesIn, seconds: seconds),
-              let up = CounterMath.rate(from: old.bytesOut, to: new.bytesOut, seconds: seconds)
+        guard let down = rate(old.bytesIn, new.bytesIn, seconds), let up = rate(old.bytesOut, new.bytesOut, seconds)
         else { return nil }
         return (down, up)
+    }
+
+    /// The fastest an interface may seem to go over a wrap, 10 Gbit/s: beyond it the counter was
+    /// reset instead.
+    private static let fastest = 1.25e9
+
+    private static func rate(_ old: UInt64, _ new: UInt64, _ seconds: Double) -> Double? {
+        if new >= old { return Double(new - old) / seconds }
+        guard let wrapped = CounterMath.rate(from: old, to: new, seconds: seconds, width: .bits32), wrapped <= fastest
+        else { return nil }
+        return wrapped
+    }
+}
+
+/// Every interface's exact byte counters, from one run of `/usr/sbin/netstat -ibn` (about 2 ms).
+enum ExactCounters {
+    static func read() -> [InterfaceCounters]? {
+        guard let data = try? ToolRunner.run("/usr/sbin/netstat", arguments: ["-ibn"], deadline: 1) else { return nil }
+        let counters = parse(String(decoding: data, as: UTF8.self))
+        return counters.isEmpty ? nil : counters
+    }
+
+    /// One `<Link#n>` row per interface; its rows per address repeat the same bytes. The
+    /// hardware address may be missing, so the columns are counted from the end: Ibytes, Opkts,
+    /// Oerrs, Obytes, Coll. A "*" after the name marks an interface that is down.
+    static func parse(_ text: String) -> [InterfaceCounters] {
+        text.split(whereSeparator: \.isNewline).compactMap { line in
+            let fields = line.split(separator: " ")
+            guard fields.count >= 10, fields[2].hasPrefix("<Link"),
+                  let bytesIn = UInt64(fields[fields.count - 5]), let bytesOut = UInt64(fields[fields.count - 2])
+            else { return nil }
+            return InterfaceCounters(name: fields[0].replacingOccurrences(of: "*", with: ""), bytesIn: bytesIn, bytesOut: bytesOut)
+        }
     }
 }

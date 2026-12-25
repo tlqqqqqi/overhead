@@ -96,7 +96,10 @@ struct VPNGraphPresentationTests {
 
     @Test func sentAndReceivedAreTheMacsOverallTotalsVPNOnOrOff() async {
         let rig = VPNModuleRig()
-        rig.traffic.set(en0: (5_000_000_000, 250_000_000), utun4: (1_000, 1_000))
+        rig.module.visibilityChanged(.full)
+        rig.traffic.set(en0: (1_000, 1_000), utun4: (1_000, 1_000))
+        await rig.poll()
+        rig.traffic.set(en0: (5_000_001_000, 250_001_000), utun4: (1_000, 1_000))
         await rig.sampleTraffic()
         let card = VPNGraphCard.Model(rig.module)
         #expect(card.sent == "250 MB")

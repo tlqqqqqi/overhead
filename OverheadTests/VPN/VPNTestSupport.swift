@@ -139,14 +139,48 @@ final class VPNShellRecorder {
 final class FakeTrafficCounters: @unchecked Sendable {
     private let lock = NSLock()
     private var interfaces: [InterfaceCounters] = []
+    private var exact: [InterfaceCounters]? = []
+    private var exactReads = 0
+    private var gate: DispatchSemaphore?
+    private var held = false
 
     func set(en0: (UInt64, UInt64), utun4: (UInt64, UInt64)? = nil) {
         var list = [InterfaceCounters(name: "en0", bytesIn: en0.0, bytesOut: en0.1)]
         if let utun4 { list.append(InterfaceCounters(name: "utun4", bytesIn: utun4.0, bytesOut: utun4.1)) }
-        lock.withLock { interfaces = list }
+        lock.withLock {
+            interfaces = list
+            exact = list
+        }
     }
 
     func read() -> [InterfaceCounters]? { lock.withLock { interfaces } }
+
+    func setExact(_ counters: [InterfaceCounters]?) { lock.withLock { exact = counters } }
+
+    func readExact() -> [InterfaceCounters]? {
+        let (counters, gate) = lock.withLock {
+            exactReads += 1
+            defer { gate = nil }
+            if gate != nil { held = true }
+            return (exact, gate)
+        }
+        _ = gate?.wait(timeout: .now() + 5)
+        return counters
+    }
+
+    /// The next exact read takes its counters, then finishes only when the gate is signalled.
+    func holdNextExactRead() -> DispatchSemaphore {
+        let new = DispatchSemaphore(value: 0)
+        lock.withLock {
+            gate = new
+            held = false
+        }
+        return new
+    }
+
+    var isHolding: Bool { lock.withLock { held } }
+
+    var exactReadCount: Int { lock.withLock { exactReads } }
 }
 
 @MainActor
@@ -163,7 +197,8 @@ struct VPNModuleRig {
     static let wallNow = Date(timeIntervalSince1970: 1_000 + 2 * 3_600 + 14 * 60)
 
     init(lastUsed: String? = nil, sleeper: VPNModule.Sleeper? = nil, cutterAvailable: Bool = true,
-         ownUID: uid_t = NettopFixture.me, bundleIDs: [String: String] = [:], speedStore: SpeedHistoryStore? = nil) {
+         ownUID: uid_t = NettopFixture.me, bundleIDs: [String: String] = [:], speedStore: SpeedHistoryStore? = nil,
+         defaults given: UserDefaults? = nil, bootSession: String = "boot-1") {
         source = FakeVPNSource()
         connections = FakeConnectionsSource()
         cutter = FakeSocketCutter(available: cutterAvailable)
@@ -171,14 +206,14 @@ struct VPNModuleRig {
         self.processes = processes
         let traffic = FakeTrafficCounters()
         self.traffic = traffic
-        defaults = UserDefaults(suiteName: "overhead.tests.vpn.\(UUID().uuidString)")!
+        defaults = given ?? UserDefaults(suiteName: "overhead.tests.vpn.\(UUID().uuidString)")!
         if let lastUsed { defaults.set(lastUsed, forKey: VPNModule.Keys.lastService) }
         module = VPNModule(source: source, defaults: defaults, runsLoop: sleeper != nil,
                            wallClock: { VPNModuleRig.wallNow }, sleeper: sleeper, connections: connections,
                            cutter: cutter, inspector: { processes.identity(of: $0) }, ownUID: ownUID,
                            ownPID: NettopFixture.ownPID, ownBundlePath: ProtectionFixture.ownBundle,
-                           bundleID: { bundleIDs[$0] }, trafficCounters: { traffic.read() },
-                           speedStore: speedStore)
+                           bundleID: { bundleIDs[$0] }, trafficCounters: { traffic.read() }, exactCounters: { traffic.readExact() },
+                           bootSession: bootSession, speedStore: speedStore)
         shell = VPNShellRecorder()
         module.attach(shell.context)
     }

@@ -14,6 +14,8 @@ final class VPNModule: NotchModule {
         /// Session data, not a setting: recorded on every connect and by the tab's client menu,
         /// so it stays in UserDefaults outside the settings document.
         static let lastService = "module.vpn.lastService"
+        /// The running `TrafficPeriod`, so a relaunch goes on counting.
+        static let trafficPeriod = "module.vpn.trafficPeriod"
     }
 
     static let droppedPeekNotice = Notice(id: "vpn.dropped.peek", title: "Peek when the connection drops",
@@ -122,11 +124,23 @@ final class VPNModule: NotchModule {
     @ObservationIgnored private var connectionsLoop: Task<Void, Never>?
     @ObservationIgnored private var trafficLoop: Task<Void, Never>?
     @ObservationIgnored private var trafficMeter = TrafficMeter()
-    /// The Mac's bytes sent and received on its physical interfaces since startup, from the
-    /// latest counter read; the chart's footer shows them (overall terms).
-    @ObservationIgnored private(set) var trafficTotals: (sent: UInt64, received: UInt64)?
+    /// The Mac's bytes sent and received on its physical interfaces since the VPN last turned on
+    /// or off or changed its tunnel; the chart's footer shows them (overall terms). Nil until
+    /// the VPN's state is known.
+    var trafficTotals: (sent: UInt64, received: UInt64)? { trafficPeriod.map { ($0.sent, $0.received) } }
+    @ObservationIgnored private var trafficPeriod: TrafficPeriod?
+    /// When the tunnel was last looked at: after a long gap, a new one may have started earlier.
+    @ObservationIgnored private var tunnelSeenAt: TimeInterval?
+    /// The longest time between two looks that still catches a change as it happens.
+    private static let tunnelGap: TimeInterval = 10
+    @ObservationIgnored private let bootSession: String
+    /// Exact reads begun. One counts only if no other began before it finished: applied out of
+    /// order, an older one would look like counters that began again.
+    @ObservationIgnored private var exactSerial = 0
     /// Reads every interface's byte counters; nil when the read failed.
     @ObservationIgnored private let trafficCounters: @Sendable () -> [InterfaceCounters]?
+    /// The same without macOS's rounding and 4 GB wrap, at the cost of a process (`ExactCounters`).
+    @ObservationIgnored private let exactCounters: @Sendable () -> [InterfaceCounters]?
     /// Where the Overall speed window survives a relaunch; nil keeps it in memory.
     @ObservationIgnored private let speedStore: SpeedHistoryStore?
     /// The stored window was loaded: saves wait for it, so a save never wipes it first.
@@ -148,8 +162,11 @@ final class VPNModule: NotchModule {
          ownUID: uid_t = getuid(), ownPID: Int32 = getpid(), ownBundlePath: String? = Bundle.main.bundlePath,
          bundleID: @escaping @Sendable (String) -> String? = { BundleIdentifiers.shared.identifier(ofApp: $0) },
          trafficCounters: @escaping @Sendable () -> [InterfaceCounters]? = { try? LiveNetworkReader.counters() },
-         speedStore: SpeedHistoryStore? = nil) {
+         exactCounters: @escaping @Sendable () -> [InterfaceCounters]? = { ExactCounters.read() },
+         bootSession: String = TrafficPeriod.currentBootSession(), speedStore: SpeedHistoryStore? = nil) {
+        self.bootSession = bootSession
         self.trafficCounters = trafficCounters
+        self.exactCounters = exactCounters
         self.speedStore = speedStore
         self.connectionsSource = connections
         self.cutter = cutter
@@ -269,7 +286,10 @@ final class VPNModule: NotchModule {
     func sampleTraffic() async {
         guard let context, !stopped, !paused else { return }
         let read = trafficCounters
-        let interfaces = await Task.detached { read() }.value
+        let readExact = visibility == .full ? exactCounters : nil
+        if readExact != nil { exactSerial += 1 }
+        let exactSerial = exactSerial
+        let (interfaces, exact) = await Task.detached { (read(), readExact?()) }.value
         guard !stopped, !paused else { return }
         guard let interfaces else {
             trafficMeter.reset()
@@ -279,12 +299,51 @@ final class VPNModule: NotchModule {
         var tunnel: String?
         if let reading = state.activeReading, reading.status == .connected { tunnel = reading.interface }
         let traffic = TrafficReading(interfaces, tunnel: tunnel)
-        trafficTotals = (sent: traffic.totalOut, received: traffic.totalIn)
+        // Without an exact read the last one stands: a masked total could be 4 GB short.
+        if let exact, exactSerial == self.exactSerial { trafficPeriod?.add(exact) }
         let rates = trafficMeter.sample(traffic, at: now)
         if let rates { history.record(total: rates.total, tunnel: rates.tunnel, at: now) }
         if speedRestored, speedStore != nil, now - (speedSavedAt ?? now) >= Self.speedSaveInterval {
             await persistSpeedHistory()
         }
+    }
+
+    /// Starts Sent and Received over when the VPN turned on or off or changed its tunnel. The
+    /// counters are read exactly at that moment, whatever shows; a failed read is tried again
+    /// at the next poll.
+    private func followTunnel(serial: Int) async {
+        guard let context, let tunnel = TunnelIdentity(state) else { return }
+        let now = context.now()
+        if trafficPeriod == nil { trafficPeriod = storedPeriod(tunnel) }
+        if let period = trafficPeriod, period.tunnel.isSame(as: tunnel) {
+            trafficPeriod?.confirm(tunnel)
+            tunnelSeenAt = now
+            return
+        }
+        let read = exactCounters
+        exactSerial += 1
+        let exactSerial = exactSerial
+        guard let counters = await Task.detached(operation: { read() }).value,
+              !stopped, !paused, serial == self.serial, exactSerial == self.exactSerial else { return }
+        // Connected before Overhead looked: the tunnel's own counter tells what it moved so far.
+        let caught = tunnelSeenAt.map { now - $0 <= Self.tunnelGap } ?? false
+        let carried = caught ? nil : tunnel.interface.flatMap { name in counters.first { $0.name == name } }
+        trafficPeriod = TrafficPeriod(tunnel: tunnel, bootSession: bootSession, counters: counters, carried: carried)
+        tunnelSeenAt = now
+        storePeriod()
+    }
+
+    /// The period a previous run left, when it is of this startup and still the same tunnel.
+    private func storedPeriod(_ tunnel: TunnelIdentity) -> TrafficPeriod? {
+        guard let data = defaults.data(forKey: Keys.trafficPeriod),
+              let period = try? JSONDecoder().decode(TrafficPeriod.self, from: data),
+              period.bootSession == bootSession, period.tunnel.isSame(as: tunnel) else { return nil }
+        return period
+    }
+
+    private func storePeriod() {
+        guard let trafficPeriod, let data = try? JSONEncoder().encode(trafficPeriod) else { return }
+        defaults.set(data, forKey: Keys.trafficPeriod)
     }
 
     // MARK: Speed window on disk
@@ -313,6 +372,7 @@ final class VPNModule: NotchModule {
 
     /// Writes the window; skipped until the stored one was loaded.
     func persistSpeedHistory() async {
+        storePeriod()
         guard let speedStore, let archive = speedArchive() else { return }
         await speedStore.save(archive)
     }
@@ -320,6 +380,7 @@ final class VPNModule: NotchModule {
     /// The quit notification is the last chance and returns before the process ends, so it
     /// waits up to two seconds for the write, which runs on the store's actor.
     private func flushSpeedHistory() {
+        storePeriod()
         guard let speedStore, let archive = speedArchive() else { return }
         let done = DispatchSemaphore(value: 0)
         Task.detached {
@@ -387,6 +448,7 @@ final class VPNModule: NotchModule {
             remember(active.id)
         }
         published(droppedBefore: had)
+        await followTunnel(serial: serial)
     }
 
     private func settleOperation(now: TimeInterval) {
