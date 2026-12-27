@@ -19,7 +19,8 @@ struct ConvertPicker: View {
             choose: { module.choosePendingConvert($0) },
             cancel: { module.cancelPendingConvert() },
             toolOffer: module.convertNeedsTools ? ConvertToolOffer(module.tools) : nil,
-            fetchTools: { module.downloadConvertTools() }
+            fetchTools: { module.downloadConvertTools() },
+            folder: module.saveFolder.lastPathComponent
         )
         .shelfMorph(ShelfMorph.convert, in: morph)
     }
@@ -36,6 +37,8 @@ struct ConvertPickerFace: View {
     /// In place of the ffmpeg note: the offer to fetch it, its progress or why it failed.
     var toolOffer: ConvertToolOffer? = nil
     var fetchTools: () -> Void = {}
+    /// Where the result goes: the folder chosen in Settings.
+    var folder = "Downloads"
 
     static func heading(for files: [URL]) -> String {
         files.count == 1 ? "Convert \(files[0].lastPathComponent)" : "Convert \(files.count) files"
@@ -52,7 +55,9 @@ struct ConvertPickerFace: View {
                         .font(.system(size: 13, weight: .semibold))
                         .lineLimit(1)
                         .truncationMode(.middle)
-                    Text("Saves to Downloads")
+                    Text("Saves to \(folder)")
+                        .lineLimit(1)
+                        .truncationMode(.middle)
                         .font(.system(size: 11))
                         .foregroundStyle(.secondary)
                 }

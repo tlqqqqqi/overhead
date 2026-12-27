@@ -9,6 +9,8 @@ struct VPNService: Equatable, Hashable, Sendable, Identifiable {
     /// The client's bundle id, from the VPN interface's inner interface type; nil when unknown.
     var provider: String?
     var enabled: Bool
+    /// macOS's own VPN (IPSec): no client app runs it, only protected system code.
+    var isBuiltIn = false
 
     /// INCY, the default On target when nothing was used before.
     static let incyProvider = "llc.itdev.incy"

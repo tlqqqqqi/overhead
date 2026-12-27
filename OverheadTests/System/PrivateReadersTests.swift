@@ -107,11 +107,13 @@ struct ComponentPowerTests {
 }
 
 struct LivePrivateReaderContractTests {
-    @Test func theThermalSensorsAreReadAndTheAirHasNoFans() throws {
+    @Test func theThermalSensorsAndAnyFansAreRead() throws {
         let stats = try LiveSensorReader().read()
         #expect(stats.soc != nil)
         #expect((10...110).contains(stats.soc ?? 0))
-        #expect(stats.fans.isEmpty)
+        // An Air has none; a MacBook Pro's may stand still (0 rpm).
+        #expect(Set(stats.fans.map(\.index)).count == stats.fans.count)
+        #expect(stats.fans.allSatisfy { (0...10_000).contains($0.rpm) })
     }
 
     @Test func nettopRunsWithoutRootAndParses() throws {

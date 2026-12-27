@@ -1,10 +1,21 @@
 import SwiftUI
 
+/// The binary's entry: the app, or the lid watchdog that Overhead starts from its own binary.
+@main
+enum Entry {
+    @MainActor static func main() {
+        if CommandLine.arguments.dropFirst().first == WatchdogProcess.argument {
+            WatchdogProcess.serve()
+        } else {
+            OverheadApp.main()
+        }
+    }
+}
+
 /// Overhead runs as an agent app: no Dock icon, no main window, no menu bar item.
 /// Settings opens from the
 /// panel's gear, Cmd-, and launching Overhead again; Quit Overhead is in the gear menu and on
 /// Settings > General.
-@main
 struct OverheadApp: App {
     @NSApplicationDelegateAdaptor private var appDelegate: AppDelegate
     private let settings = SettingsRuntime.shared

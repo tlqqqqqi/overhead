@@ -24,6 +24,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         ShellRuntime.shared.updater?.willQuit()
+        ShellRuntime.shared.keepAwake?.stop()
     }
 
     /// Settings comes up (or to the front, also when minimized); false tells AppKit not to run

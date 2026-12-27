@@ -22,6 +22,8 @@ final class NotchPanel: NSPanel, NotchPanelHosting {
             .canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenAuxiliary, .canJoinAllApplications,
         ]
         hidesOnDeactivate = false
+        // Overhead is never the active app, and tooltips are off for those by default.
+        allowsToolTipsWhenApplicationIsInactive = true
         isOpaque = false
         backgroundColor = .clear
         hasShadow = false
@@ -102,6 +104,8 @@ final class ShellRuntime {
     let settings = SettingsStore(backend: ShellRuntime.isRunningTests ? InMemorySettingsBackend() : UserDefaults.standard)
     /// Nil in hosted tests.
     private(set) var updater: Updater?
+    /// Nil in hosted tests.
+    private(set) var keepAwake: KeepAwake?
     private var observer: NSObjectProtocol?
     private var videoWatcher: FullScreenVideoWatcher?
     private var spaceObserver: NSObjectProtocol?
@@ -137,8 +141,12 @@ final class ShellRuntime {
             perform: { [unowned self] in self.controller.shortcutPressed($0) }
         )
         if !Self.isRunningTests {
-            updater = Updater.live(settings: settings, backend: UserDefaults.standard, modules: modules)
+            updater = Updater.live(settings: settings, backend: UserDefaults.standard, modules: modules) { [weak self] in self?.keepAwake }
             controller.updater = updater
+            let agents = modules.lazy.compactMap { $0 as? AgentsModule }.first
+            keepAwake = KeepAwake.live(agents: agents, settings: settings)
+            controller.keepAwake = keepAwake
+            keepAwake?.start()
         }
         followSections()
         observer = NotificationCenter.default.addObserver(

@@ -168,7 +168,7 @@ struct WeatherSectionView: View {
     /// then the next sunrise and sunset and tomorrow.
     private func details(_ report: WeatherReport) -> some View {
         let c = report.current
-        let today = module.upcomingDays.first ?? report.today
+        let today = module.upcomingDays.first
         let tomorrow = module.upcomingDays.dropFirst().first
         let sun = module.sunEvents
         return Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 5) {
@@ -514,7 +514,7 @@ struct WeatherWidgetView: View {
                         .font(.system(size: 12, weight: .medium)).lineLimit(1)
                     if stale {
                         StaleMark(report: report, now: module.now)
-                    } else if let today = report.today {
+                    } else if let today = module.upcomingDays.first {
                         Text("H \(format.temperature(today.high))  L \(format.temperature(today.low))")
                             .font(.system(size: 11, design: .rounded)).monospacedDigit().foregroundStyle(.secondary)
                     }

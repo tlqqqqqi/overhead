@@ -13,6 +13,15 @@ struct AgentSessions: Equatable {
     static let silenceLimit: TimeInterval = 600
     /// A tool still running (a long build) holds its session this long without an event.
     static let busySilenceLimit: TimeInterval = 7200
+    /// A working session that went silent leaves the list, but keeps the Mac awake this long after
+    /// its last event: the model may think or write for long without a tool.
+    static let quietLimit: TimeInterval = 3600
+    /// The bridge gives up on a request after 100 s; one that hangs up sooner was answered or withdrawn.
+    static let bridgePatience: TimeInterval = 95
+    /// Tools that run side by side report within this.
+    static let sideBySide: TimeInterval = 5
+    /// Hooks sent about when the user interrupts may come in the wrong order within this.
+    static let interruptSlack: TimeInterval = 2
     /// A finished turn shows "Done" (or the error) and the last reply this long, then leaves;
     /// longer while the user has it on screen. No history is kept.
     static let doneLinger: TimeInterval = 60
@@ -20,6 +29,16 @@ struct AgentSessions: Equatable {
     static let approvalCap = 16
     /// Their `allow` needs a rewritten input the notch cannot give.
     static let terminalOnlyTools: Set<String> = ["AskUserQuestion", "ExitPlanMode"]
+    /// Tools that end soon after they are allowed.
+    /// Lowercased: the harnesses write them differently.
+    static let quickTools: Set<String> = [
+        "read", "edit", "write", "multiedit", "notebookedit", "apply_patch", "patch", "glob", "grep", "webfetch", "websearch",
+    ]
+
+    /// The tool is a question to the user, which only the terminal shows.
+    static func isQuestion(_ tool: String?, _ agent: AgentKind) -> Bool {
+        terminalOnlyTools.contains(tool ?? "") || (agent == .omp && tool == "ask")
+    }
 
     enum Decision: String, Equatable, Sendable { case allow, deny }
 
@@ -37,6 +56,8 @@ struct AgentSessions: Equatable {
         var state: State
         var toolUseId: String?
         var subagentId: String?
+        /// The subagent that runs the tool; nil for the session itself.
+        var caller: String?
     }
 
     /// A subagent the session started, nested one level under it.
@@ -56,6 +77,7 @@ struct AgentSessions: Equatable {
         var stopped = false
         /// Seen first in a tool event, before its SubagentStart: the start fills type and task.
         var provisional = false
+        var lastEvent: TimeInterval = 0
     }
 
     /// An Agent tool call not yet matched to the subagent it starts.
@@ -70,6 +92,11 @@ struct AgentSessions: Equatable {
     static let subagentCap = 24
     /// Agent tools whose `description` names a subagent's task (`Task` is the older name).
     static let spawnTools: Set<String> = ["Agent", "Task"]
+
+    struct Prompt: Equatable {
+        var id: String?
+        var at: TimeInterval
+    }
 
     struct Session: Equatable, Identifiable {
         enum Phase: Equatable {
@@ -94,6 +121,16 @@ struct AgentSessions: Equatable {
         var lastEvent: TimeInterval
         /// When the current (or last) turn began: its instruction, or its first work.
         var turnStartedAt: TimeInterval
+        /// The turn of the session itself runs; a subagent in the background may go on after it.
+        var isInTurn = false
+        /// Its own Agent calls that have not come back: it waits for those subagents.
+        var openSpawns: Set<String> = []
+        /// The last event of the session itself, not of a subagent.
+        var ownEvent: TimeInterval = 0
+        /// The newest prompt, and when it came.
+        var prompt: Prompt?
+        /// When the user interrupted the turn; nil once a new one begins.
+        var interruptedAt: TimeInterval?
         /// Steps started this turn, past the cap too.
         var stepCount = 0
         var subagents: [Subagent] = []
@@ -123,6 +160,13 @@ struct AgentSessions: Equatable {
         var detail: String
         var description: String?
         var receivedAt: TimeInterval
+        /// The subagent that asks; nil for the session itself.
+        var subagentId: String?
+        /// Its answer in the terminal can be told: Claude's shell shows, a quick tool soon reports.
+        /// Any other tool may run for long with nothing to see.
+        var showsItsAnswer = true
+        /// The one who asked has gone on: turned down in the terminal, which sends no event.
+        var isOver = false
         var agent: AgentKind { session.agent }
         var folder: String { AgentSessions.folder(of: cwd) }
     }
@@ -143,7 +187,64 @@ struct AgentSessions: Equatable {
     private(set) var sessions: [Session] = []
     /// Oldest first.
     private(set) var approvals: [Approval] = []
+    /// Questions only the terminal asks: the notch cannot, may not, or gave up. Kept until
+    /// something shows that the user answered.
+    private(set) var unanswered: [Approval] = []
+    /// Working sessions dropped for their silence, for Keep awake.
+    private(set) var quiet: [SessionID: QuietRecord] = [:]
+    /// What finished turns left running or scheduled, for Keep awake. Kept apart from `sessions`,
+    /// which drop a finished turn after a minute.
+    private(set) var background: [SessionID: BackgroundRecord] = [:]
     private var nextStepID = 0
+
+    struct BackgroundRecord: Equatable {
+        var work: AgentBackgroundWork
+        var wakeUp: ScheduledWakeUp?
+        var pid: Int32
+    }
+
+    struct QuietRecord: Equatable {
+        var pid: Int32
+        var lastEvent: TimeInterval
+    }
+
+    /// Sessions where something works that nobody has to answer first.
+    func unblocked(now: TimeInterval) -> [Session] { working.filter { !isBlocked($0, now: now) } }
+
+    /// Sessions that only wait for the user, and since when.
+    func asking(now: TimeInterval) -> [SessionID: TimeInterval] {
+        Dictionary(uniqueKeysWithValues: working.filter { isBlocked($0, now: now) }.map { session in
+            (session.id, questions(of: session.id).map(\.receivedAt).min() ?? session.lastEvent)
+        })
+    }
+
+    /// Subagents that wait for the user: the agent counts them among its background tasks.
+    func askingSubagents(of id: SessionID) -> Int {
+        Set(questions(of: id).compactMap(\.subagentId)).count
+    }
+
+    /// A question of the session's own or of a subagent's waits for the user, here or in the terminal.
+    func asks(_ id: SessionID) -> Bool { !questions(of: id).isEmpty }
+
+    private func questions(of id: SessionID) -> [Approval] {
+        (approvals + unanswered).filter { $0.session == id && !$0.isOver }
+    }
+
+    /// A question stops the one who asks, and the session while it waits for that subagent; not
+    /// the subagents beside it. Beside a question only what gave a sign of life counts: a session
+    /// that asks is kept for as long as it takes, so nothing else would end the hold.
+    private func isBlocked(_ session: Session, now: TimeInterval) -> Bool {
+        let askers = Set(questions(of: session.id).map(\.subagentId))
+        guard !askers.isEmpty else { return false }
+        func isAlive(_ caller: String?, _ lastEvent: TimeInterval) -> Bool {
+            let busy = session.steps.contains { $0.state == .running && $0.caller == caller && $0.subagentId == nil }
+            return now - lastEvent <= (busy ? Self.busySilenceLimit : Self.silenceLimit)
+        }
+        if session.subagents.contains(where: { $0.state == .running && !askers.contains($0.id) && isAlive($0.id, $0.lastEvent) }) {
+            return false
+        }
+        return askers.contains(nil) || !session.isInTurn || !session.openSpawns.isEmpty || !isAlive(nil, session.ownEvent)
+    }
 
     var working: [Session] { sessions.filter(\.isWorking) }
 
@@ -167,6 +268,12 @@ struct AgentSessions: Equatable {
             }
         }
         return text
+    }
+
+    /// A background task or subagent reports back: Claude Code hands it to the session as a prompt.
+    static func isBackgroundResult(_ raw: String?) -> Bool {
+        let text = raw?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return ["<task-notification", "<agent-message"].contains(where: text.hasPrefix) && userPrompt(text) == nil
     }
 
     /// The sessions in the order the page shows them: the one the user chose while it exists, then
@@ -200,7 +307,20 @@ struct AgentSessions: Equatable {
         var effect = Effect()
         let key = SessionID(agent: message.agent, sessionId: message.sessionId)
         let quietBefore = sessions.first(where: { $0.id == key }).map { now - $0.lastEvent } ?? .infinity
+        // The turn has long left the list, or ended before Overhead started: only what it left
+        // running changes.
+        if message.event == "SubagentStop", quietBefore == .infinity, quiet[key] == nil {
+            if message.backgroundTasks != nil { noteBackground(message, key: key, since: background[key]?.work.since ?? now) }
+            return effect
+        }
         let index = touch(key, message: message, now: now)
+        // It was at work all the time, whatever this event is.
+        if quiet.removeValue(forKey: key) != nil { startWorking(index, now: now) }
+        if isOutOfOrder(message, sessions[index], now: now) { return effect }
+        if message.event == "UserPromptSubmit" {
+            sessions[index].prompt = Prompt(id: message.promptId, at: now)
+            sessions[index].interruptedAt = nil
+        }
 
         switch message.event {
         case "PermissionRequest":
@@ -209,7 +329,12 @@ struct AgentSessions: Equatable {
         case "UserPromptSubmit" where continuesTurn(index, key: key, quietFor: quietBefore):
             // Typed while the agent works: the same turn goes on - no start
             // peek, steps, timer and waiting requests stay; only the shown prompt changes.
+            unanswered.removeAll { $0.session == key }
             sessions[index].instruction = Self.userPrompt(message.prompt) ?? sessions[index].instruction
+        case "UserPromptSubmit" where Self.isBackgroundResult(message.prompt):
+            // Claude goes on with what came back: a turn nobody typed, so no start peek.
+            effect.dismissed = dismiss { $0.session == key }
+            startWorking(index, now: now)
         case "UserPromptSubmit" where Self.userPrompt(message.prompt) == nil:
             // Wrapper text (a slash command such as /clear): no turn runs, but a request
             // still waiting is over.
@@ -229,21 +354,27 @@ struct AgentSessions: Equatable {
             sessions[index].phase = .working
             sessions[index].turnStartedAt = now
             if Self.userPrompt(message.prompt) != nil { effect.started = sessions[index] }
+        case "TurnStart":
+            startWorking(index, now: now)
         case "PreToolUse":
             startWorking(index, now: now)
+            // The agent goes on after a question of its own: it was answered, or turned down.
+            endQuestions { $0.session == key && $0.subagentId == message.subagentId && now - $0.receivedAt > Self.sideBySide }
+            if Self.isQuestion(message.toolName, key.agent) { leaveToTerminal(approval(message, key: key, now: now)) }
             noteSubagentWork(message, at: index)
             // The same command again: the earlier row was denied or lapsed and never closed.
             closeRunning(at: index) { $0.subagentId == nil && $0.title == (message.toolName ?? "Tool") && $0.summary == (message.toolSummary ?? "") }
             append(Step(
                 id: 0, title: message.toolName ?? "Tool", summary: message.toolSummary ?? "",
-                state: .running, toolUseId: message.toolUseId
+                state: .running, toolUseId: message.toolUseId, caller: message.subagentId
             ), to: index)
         case "PostToolUse", "PostToolUseFailure":
             let failed = message.event == "PostToolUseFailure"
             effect.dismissed = dismiss {
                 $0.session == key && $0.toolName == message.toolName && $0.summary == message.toolSummary
             }
-            startWorking(index, now: now)
+            // Hooks run side by side: one that comes after the turn's end is no new work.
+            if sessions[index].finishedAt == nil { startWorking(index, now: now) }
             finishStep(message, failed: failed, at: index)
             if failed { retireSpawn(message, at: index) }
         case "PermissionDenied":
@@ -260,6 +391,7 @@ struct AgentSessions: Equatable {
                 ), to: index)
             }
         case "SubagentStop":
+            if let id = message.subagentId { endQuestions { $0.session == key && $0.subagentId == id } }
             if let step = sessions[index].steps.lastIndex(where: {
                 $0.state == .running && $0.subagentId != nil && $0.subagentId == message.subagentId
             }) {
@@ -269,25 +401,72 @@ struct AgentSessions: Equatable {
                 sessions[index].subagents[subagent].state = .done
                 sessions[index].subagents[subagent].stopped = true
             }
-        case "Stop", "StopFailure":
-            effect.dismissed = dismiss { $0.session == key }
+            // After the turn's end it tells what is left; the turn still ended when it did.
+            if let record = background[key], message.backgroundTasks != nil {
+                noteBackground(message, key: key, since: record.work.since)
+            }
+        case "Stop", "StopFailure", "Interrupt":
+            // A subagent in the background goes on asking after the turn.
+            let isStop = message.event == "Stop"
+            effect.dismissed = dismiss { $0.session == key && !(isStop && $0.subagentId != nil) }
             // The turn is over: nothing still runs (denied or lapsed tools never report).
             closeRunning(at: index) { _ in true }
             // Nor does a subagent show running under a finished session; one that still works
             // in the background runs again at its next tool call.
             for subagent in sessions[index].subagents.indices { sessions[index].subagents[subagent].state = .done }
             sessions[index].pendingTasks = []
-            sessions[index].phase = .finished(failed: message.event == "StopFailure")
+            // The user who interrupts knows it: no news, no "Done".
+            let isInterrupt = message.event == "Interrupt"
+            sessions[index].phase = isInterrupt ? .idle : .finished(failed: message.event == "StopFailure")
             sessions[index].finishedAt = now
+            if isInterrupt { sessions[index].interruptedAt = now }
             sessions[index].lastReply = message.lastReply
-            effect.finished = sessions[index]
+            if !isInterrupt { effect.finished = sessions[index] }
+            noteBackground(message, key: key, since: now)
         case "SessionEnd":
             effect.dismissed = dismiss { $0.session == key }
             sessions.remove(at: index)
+            background[key] = nil
         default:
             break
         }
+        noteLife(message, key: key, now: now)
+        // At work again: the next Stop says anew what is left.
+        if sessions.contains(where: { $0.id == key && $0.isWorking }) { background[key] = nil }
         return effect
+    }
+
+    /// Who gave a sign of life, and whether the session itself is in a turn.
+    private mutating func noteLife(_ message: HookMessage, key: SessionID, now: TimeInterval) {
+        guard let index = sessions.firstIndex(where: { $0.id == key }) else { return }
+        if let id = message.subagentId, !id.isEmpty {
+            if let subagent = sessions[index].subagents.firstIndex(where: { $0.id == id }) { sessions[index].subagents[subagent].lastEvent = now }
+            return
+        }
+        sessions[index].ownEvent = now
+        sessions[index].isInTurn = switch message.event {
+        case "Stop", "StopFailure", "Interrupt": false
+        case "UserPromptSubmit", "TurnStart", "PreToolUse", "PermissionRequest": sessions[index].isWorking
+        default: sessions[index].isInTurn
+        }
+        guard sessions[index].isInTurn else { sessions[index].openSpawns = []; return }
+        guard Self.spawnTools.contains(message.toolName ?? "") else { return }
+        let call = message.toolUseId ?? message.toolSummary ?? ""
+        switch message.event {
+        case "PreToolUse": sessions[index].openSpawns.insert(call)
+        case "PostToolUse", "PostToolUseFailure", "PermissionDenied": sessions[index].openSpawns.remove(call)
+        default: break
+        }
+    }
+
+    private mutating func noteBackground(_ message: HookMessage, key: SessionID, since: TimeInterval) {
+        let tasks = message.backgroundTasks ?? 0
+        guard tasks > 0 || message.wakeUp != nil else {
+            background[key] = nil
+            return
+        }
+        background[key] = BackgroundRecord(
+            work: AgentBackgroundWork(tasks: tasks, since: since), wakeUp: message.wakeUp, pid: message.pid)
     }
 
     /// the user's answer. Returns the decision to send when the request is still waiting; nil for
@@ -309,21 +488,74 @@ struct AgentSessions: Equatable {
 
     /// the user allowed the request in the terminal (its command started): it leaves the queue and
     /// its step keeps running until its PostToolUse. False when it was no longer waiting.
-    mutating func answeredInTerminal(_ id: String) -> Bool {
-        dismiss { $0.id == id } != []
+    mutating func answeredInTerminal(_ id: String, now: TimeInterval) -> Bool {
+        let wasLeft = unanswered.contains { $0.id == id }
+        // Its silence counts from here.
+        if let request = (approvals + unanswered).first(where: { $0.id == id }),
+           let index = sessions.firstIndex(where: { $0.id == request.session }) { sessions[index].lastEvent = now }
+        return dismiss { $0.id == id } != [] || wasLeft
     }
 
-    /// The bridge hung up (its deadline, or the agent cancelled the hook).
-    mutating func connectionClosed(_ id: String) {
-        closeRows(of: approvals.filter { $0.id == id })
-        approvals.removeAll { $0.id == id }
+    /// The notch lets go of the request and the terminal goes on asking. False when it was no
+    /// longer waiting.
+    mutating func handToTerminal(_ id: String) -> Bool {
+        guard let index = approvals.firstIndex(where: { $0.id == id }) else { return false }
+        leaveToTerminal(approvals.remove(at: index))
+        return true
+    }
+
+    /// The bridge hung up: at its deadline the terminal still asks, before it the agent itself
+    /// cancelled the hook.
+    mutating func connectionClosed(_ id: String, now: TimeInterval) {
+        guard let index = approvals.firstIndex(where: { $0.id == id }) else { return }
+        let approval = approvals.remove(at: index)
+        if now - approval.receivedAt >= Self.bridgePatience, approval.showsItsAnswer, !approval.isOver {
+            leaveToTerminal(approval)
+        } else {
+            closeRows(of: [approval])
+        }
+    }
+
+    /// Questions that no longer wait. One the notch still shows keeps its card until its bridge
+    /// hangs up, for nothing says so for certain.
+    private mutating func endQuestions(where match: (Approval) -> Bool) {
+        closeRows(of: unanswered.filter(match))
+        unanswered.removeAll(where: match)
+        for index in approvals.indices where match(approvals[index]) { approvals[index].isOver = true }
+    }
+
+    /// Hooks run side by side: a tool that began just before an interrupt may tell so after it, and
+    /// an interrupt may come after the prompt that followed it.
+    private func isOutOfOrder(_ message: HookMessage, _ session: Session, now: TimeInterval) -> Bool {
+        switch message.event {
+        case "PreToolUse", "SubagentStart":
+            return session.interruptedAt.map { now - $0 < Self.interruptSlack } ?? false
+        case "Interrupt":
+            guard let prompt = session.prompt, let current = prompt.id, let id = message.promptId else { return false }
+            return id != current && now - prompt.at < Self.interruptSlack
+        default:
+            return false
+        }
+    }
+
+    private mutating func leaveToTerminal(_ approval: Approval) {
+        let isKnown = unanswered.contains {
+            $0.session == approval.session && $0.subagentId == approval.subagentId
+                && $0.toolName == approval.toolName && $0.summary == approval.summary
+        }
+        if approval.showsItsAnswer, !approval.isOver, !isKnown { unanswered.append(approval) }
     }
 
     /// Drops sessions whose process is gone, whose finished turn has lingered long enough
     /// (unless `shown` on screen now), or that have been silent too long, with their requests.
     /// Returns the dropped request ids, whose connections must be closed.
     mutating func prune(now: TimeInterval, shown: Set<SessionID> = [], isAlive: (Int32) -> Bool) -> [String] {
+        background = background.filter { isAlive($0.value.pid) }
         let gone = Set(sessions.filter { isGone($0, now: now, shown: shown) || !isAlive($0.pid) }.map(\.id))
+        for session in unblocked(now: now) where gone.contains(session.id) {
+            quiet[session.id] = QuietRecord(pid: session.pid, lastEvent: session.lastEvent)
+        }
+        quiet = quiet.filter { isAlive($0.value.pid) && now - $0.value.lastEvent <= Self.quietLimit }
         guard !gone.isEmpty else { return [] }
         sessions.removeAll { gone.contains($0.id) }
         return dismiss { gone.contains($0.session) }
@@ -332,6 +564,8 @@ struct AgentSessions: Equatable {
     // MARK: Private
 
     private func isGone(_ session: Session, now: TimeInterval, shown: Set<SessionID>) -> Bool {
+        // It waits for the user as long as it takes.
+        if !questions(of: session.id).isEmpty { return false }
         if let finishedAt = session.finishedAt, now - finishedAt > Self.doneLinger, !shown.contains(session.id) {
             return true
         }
@@ -371,6 +605,13 @@ struct AgentSessions: Equatable {
         guard let id = message.subagentId, !id.isEmpty else { return true }
         let type = message.subagentType ?? "Subagent"
         let known = sessions[index].subagents.firstIndex { $0.id == id }
+        sessions[index].stoppedSubagents.removeAll { $0 == id }
+        if let known, sessions[index].subagents[known].stopped {
+            // Started again after its end.
+            sessions[index].subagents[known].stopped = false
+            sessions[index].subagents[known].state = .running
+            return true
+        }
         if let known, !sessions[index].subagents[known].provisional { return false }
         var task: String?
         if let pending = sessions[index].pendingTasks.firstIndex(where: { $0.type == type }) {
@@ -445,22 +686,30 @@ struct AgentSessions: Equatable {
         sessions[index].finishedAt = nil
         sessions[index].lastReply = nil
         sessions[index].turnStartedAt = now
+        sessions[index].interruptedAt = nil
     }
 
     private mutating func enqueue(_ message: HookMessage, key: SessionID, now: TimeInterval) -> Bool {
         let tool = message.toolName ?? ""
-        guard !tool.isEmpty,
-              !Self.terminalOnlyTools.contains(tool),
-              approvals.count < Self.approvalCap,
-              !approvals.contains(where: { $0.id == message.requestId })
-        else { return false }
-        approvals.append(Approval(
+        guard !tool.isEmpty, !approvals.contains(where: { $0.id == message.requestId }) else { return false }
+        let request = approval(message, key: key, now: now)
+        guard !Self.isQuestion(tool, key.agent), approvals.count < Self.approvalCap else {
+            leaveToTerminal(request)
+            return false
+        }
+        approvals.append(request)
+        return true
+    }
+
+    private func approval(_ message: HookMessage, key: SessionID, now: TimeInterval) -> Approval {
+        let tool = message.toolName ?? ""
+        return Approval(
             id: message.requestId, session: key, cwd: message.cwd, toolName: tool,
             summary: message.toolSummary ?? tool,
             detail: message.toolDetail ?? message.toolSummary ?? tool,
-            description: message.toolDescription, receivedAt: now
-        ))
-        return true
+            description: message.toolDescription, receivedAt: now, subagentId: message.subagentId,
+            showsItsAnswer: Self.isQuestion(tool, key.agent) || Self.quickTools.contains(tool.lowercased()) || (key.agent == .claude && tool == "Bash")
+        )
     }
 
     /// Marks the running rows of these requests' commands failed: a denied or lapsed request
@@ -484,19 +733,21 @@ struct AgentSessions: Equatable {
     private mutating func dismiss(where match: (Approval) -> Bool) -> [String] {
         let ids = approvals.filter(match).map(\.id)
         approvals.removeAll(where: match)
+        unanswered.removeAll(where: match)
         return ids
     }
 
     private mutating func append(_ step: Step, to index: Int) {
         let step = Step(
             id: nextStepID, title: step.title, summary: step.summary, state: step.state,
-            toolUseId: step.toolUseId, subagentId: step.subagentId
+            toolUseId: step.toolUseId, subagentId: step.subagentId, caller: step.caller
         )
         nextStepID += 1
         sessions[index].steps.append(step)
         sessions[index].stepCount += 1
         if sessions[index].steps.count > Self.stepCap {
-            sessions[index].steps.removeFirst(sessions[index].steps.count - Self.stepCap)
+            // A running one tells that its tool may be silent for long: it goes last.
+            sessions[index].steps.remove(at: sessions[index].steps.firstIndex { $0.state != .running } ?? 0)
         }
     }
 

@@ -104,11 +104,18 @@ final class SpotifyAwareSource: NowPlayingSource {
     private let isSpotifyRunning: () -> Bool
     private let date: () -> Date
     private let http: HTTPClient
-    /// Spotify's own cover of the song named `title` (its `artwork url`, downloaded): the system
+    /// One song, for its cover: titles alone repeat ("Intro").
+    private struct Song: Equatable {
+        var title: String?
+        var artist: String?
+        var album: String?
+    }
+
+    /// Spotify's own cover of `song` (its `artwork url`, downloaded): the system
     /// record is often stale for Spotify and the iTunes lookup misses smaller artists.
-    private var cover: (title: String, data: Data)?
+    private var cover: (song: Song, data: Data)?
     /// The song whose cover was last asked for, so a song is asked once.
-    private var coverAskedFor: String?
+    private var coverAskedFor: Song?
     /// The running cover download (tests await it).
     private(set) var coverTask: Task<Void, Never>?
     /// When Spotify last played (a playing notice, or the pause that ended playing).
@@ -204,7 +211,11 @@ final class SpotifyAwareSource: NowPlayingSource {
             let session = session
             scripting.transport(command) { [weak self] done in
                 guard let self else { return }
-                guard done else { return self.inner.send(command) }
+                guard done else {
+                    // Late, after a stop or with another player shown, it would reach that player.
+                    if self.session == session, self.handler != nil, self.shownIsSpotify { self.inner.send(command) }
+                    return
+                }
                 if command == .previous || command == .next, self.session == session, self.handler != nil {
                     self.schedulePlaybackRead()
                 }
@@ -315,13 +326,14 @@ final class SpotifyAwareSource: NowPlayingSource {
     /// Asks Spotify for the playing song's cover once per song; used only when Spotify's
     /// answer names the song its notice named.
     private func readCover() {
-        guard let title = notice?.title, notice?.state != .stopped, title != coverAskedFor,
+        guard let notice, let title = notice.title, notice.state != .stopped, Self.song(notice) != coverAskedFor,
               isSpotifyRunning() else { return }
-        coverAskedFor = title
+        let song = Self.song(notice)
+        coverAskedFor = song
         AdapterSource.log.info("cover asked for \(title, privacy: .public)")
         scripting.readCover { [weak self] answer in
             AdapterSource.log.info("cover answer \(answer.map { "\($0.name) \($0.url.absoluteString)" } ?? "none", privacy: .public)")
-            guard let self, let answer, answer.name == title, self.notice?.title == title else { return }
+            guard let self, let answer, answer.name == title, self.notice.map(Self.song) == song else { return }
             self.coverTask?.cancel()
             let http = self.http
             self.coverTask = Task { [weak self] in
@@ -331,11 +343,15 @@ final class SpotifyAwareSource: NowPlayingSource {
                     if data != nil { break }
                 }
                 AdapterSource.log.info("cover download \(data.map { "\($0.count) bytes" } ?? "failed", privacy: .public)")
-                guard let data, !Task.isCancelled, let self, self.notice?.title == title else { return }
-                self.cover = (title, data)
+                guard let data, !Task.isCancelled, let self, self.notice.map(Self.song) == song else { return }
+                self.cover = (song, data)
                 self.emit()
             }
         }
+    }
+
+    private static func song(_ notice: SpotifyNotice) -> Song {
+        Song(title: notice.title, artist: notice.artist, album: notice.album)
     }
 
     /// Where to fetch a cover: Spotify's image mirrors first, then the address Spotify gave.
@@ -385,7 +401,7 @@ final class SpotifyAwareSource: NowPlayingSource {
             track = Self.applying(shuffle, to: track)
         }
         if var withCover = track, withCover.bundleIdentifier == SpotifyNotice.bundleIdentifier,
-           withCover.artwork == nil, let cover, cover.title == withCover.title {
+           withCover.artwork == nil, let cover, notice.map(Self.song) == cover.song, cover.song.title == withCover.title {
             withCover.artwork = cover.data
             withCover.artworkMimeType = nil
             track = withCover

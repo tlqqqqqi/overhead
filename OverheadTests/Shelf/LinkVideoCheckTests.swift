@@ -59,6 +59,7 @@ struct LinkVideoCheckTests {
         "https://x.com/someone/status/1000000000000000001",
         "https://twitter.com/someone/status/1000000000000000001?s=20",
         "https://mobile.twitter.com/someone/status/1",
+        "https://x.com/i/web/status/1",
     ])
     func anXPostIsCheckedFirst(_ text: String) throws {
         #expect(LinkVideoCheck.needsCheck(try #require(URL(string: text))))
@@ -128,6 +129,11 @@ struct LinkVideoCheckTests {
         #expect(throws: DownloadError.notAWebLink) {
             try LinkVideoCheck.arguments(link: URL(fileURLWithPath: "/etc/passwd"), jsRuntime: nil)
         }
+    }
+
+    @Test func aWebStatusLinkNamesItsPost() throws {
+        #expect(VideoLink.videoID(of: try #require(URL(string: "https://x.com/i/web/status/67"))) == "67")
+        #expect(!VideoLink.isSupported(try #require(URL(string: "https://x.com/i/web/status"))))
     }
 }
 

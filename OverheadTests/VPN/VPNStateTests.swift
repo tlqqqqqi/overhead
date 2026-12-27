@@ -7,6 +7,8 @@ enum VPNFixture {
     static let incy = VPNService(id: "S-INCY", name: "incy", provider: VPNService.incyProvider, enabled: true)
     static let happ = VPNService(id: "S-HAPP", name: "Happ", provider: "com.example.happ", enabled: true)
     static let hiddify = VPNService(id: "S-HIDD", name: "Hiddify", provider: "com.example.hiddify", enabled: true)
+    /// Every client's app is installed and signed.
+    static let clientTeams = [VPNService.incyProvider: "TEAMINCY", "com.example.happ": "TEAMHAPP", "com.example.hiddify": "TEAMHIDD"]
     static let all = [happ, incy, hiddify]
 
     static func connected(since: TimeInterval = 1_000, bytesIn: UInt64? = nil, bytesOut: UInt64? = nil) -> VPNReadResult {

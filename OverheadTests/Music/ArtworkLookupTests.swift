@@ -236,4 +236,14 @@ struct ArtworkResolverTests {
         #expect(ArtworkResolver.key(artist: "Band", title: "Song", album: nil) == "band|song")
         #expect(ArtworkResolver.key(artist: "Band", title: "Song", album: "") == "band|song")
     }
+
+    /// One song without a match must not hide the cover of the whole album.
+    @Test func aMissBlocksOnlyItsOwnSong() async {
+        let http = FakeHTTPClient()
+        answerSearch(http)
+        let (resolver, _) = make(http)
+        #expect(await resolver.cover(artist: "Band", title: "Song B", album: "Record") == nil)
+        #expect(await resolver.cover(artist: "Band", title: "Song A", album: "Record") == image)
+        #expect(await resolver.cover(artist: "Band", title: "Song B", album: "Record") == image)
+    }
 }

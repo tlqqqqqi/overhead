@@ -54,9 +54,13 @@ struct VPNConnectionsList: View {
                         .foregroundStyle(.tertiary)
                 }
                 Spacer(minLength: 4)
-                if module.dropAvailable, module.dropAllCount > 0 {
+                if module.dropAvailable, module.dropAllCount > 0 || (module.dropAllBlocked && !rows.isEmpty) {
                     VPNSmallButton(title: "Drop all", emphasis: .quiet) { module.askDropAll() }
-                        .help("Cut every listed app's connections; VPN clients, tunnels, system processes and Overhead are kept")
+                        .disabled(module.dropAllBlocked)
+                        .opacity(module.dropAllBlocked ? 0.4 : 1)
+                        .help(module.dropAllBlocked
+                            ? "Off: Overhead cannot tell which app runs your VPN. Drop apps one by one"
+                            : "Cut every listed app's connections; VPN clients, tunnels, system processes, unidentified apps and Overhead are kept")
                 }
             }
         }
@@ -158,7 +162,9 @@ private struct VPNConnectionRow: View {
         if isHovered, module.canDrop(row) {
             VPNSmallButton(title: "Drop", symbol: "xmark.circle.fill", emphasis: .quiet) { module.drop(row) }
                 .fixedSize()
-                .help("Cut \(row.name)'s connections; it stays open and may reconnect")
+                .help(row.isUnidentified
+                    ? "It may belong to a VPN app, so Drop all skips it. Cut \(row.name)'s connections anyway"
+                    : "Cut \(row.name)'s connections; it stays open and may reconnect")
                 .accessibilityLabel("Drop \(row.name)'s connections")
         } else if isHovered, let reason = row.protection {
             Text(reason.caption)

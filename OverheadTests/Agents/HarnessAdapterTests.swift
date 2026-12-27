@@ -196,4 +196,17 @@ struct HarnessAdapterTests {
         #expect(HookMessage.decode(Data(#"{"v":1,"mode":"event","agent":"opencode","id":"short","pid":42,"event":\#(event)}"#.utf8)) == nil)
         #expect(HookMessage.decode(Data(#"{"v":1,"mode":"event","agent":"opencode","id":"\#(id)","pid":42,"event":"text"}"#.utf8)) == nil)
     }
+
+    /// Nobody waits for an answer on an event line, so it must not raise Allow / Deny.
+    @Test(arguments: ["claude", "codex", "devin"])
+    func aPermissionRequestSentAsAnEventIsRefused(_ agent: String) {
+        #expect(decode(agent, #"{"session_id":"s","hook_event_name":"PermissionRequest","tool_name":"Bash"}"#) == nil)
+    }
+
+    @Test func anArrayCommandKeepsItsArgumentBoundaries() {
+        let input: [String: Any] = ["command": ["bash", "-lc", "rm -rf 'my dir'", "", "a=b"]]
+        let shown = #"bash -lc 'rm -rf '\''my dir'\''' '' a=b"#
+        #expect(HookMessage.summary(tool: "shell", input: input) == shown)
+        #expect(HookMessage.detail(tool: "shell", input: input) == shown)
+    }
 }

@@ -46,6 +46,8 @@ final class AgentsModule: NotchModule {
     @ObservationIgnored private var livenessTimer: Timer?
     @ObservationIgnored private var terminalProbeTimer: Timer?
     @ObservationIgnored private let processes: any ChildProcessListing
+    /// What agents left running without reporting it, for Keep awake.
+    @ObservationIgnored private var commands = AgentCommands()
     /// Per waiting request, the agent's children already running its command when it arrived:
     /// an earlier run of the same command is not the answer.
     @ObservationIgnored private var terminalBaseline: [String: Set<Int32>] = [:]
@@ -281,6 +283,36 @@ final class AgentsModule: NotchModule {
         Task { await refreshUsage() }
     }
 
+    // MARK: Keep awake
+
+    /// What holds the Mac awake, its times moved from the shell clock to Keep awake's, where it
+    /// is `now`.
+    func keepAwakeWork(
+        now other: TimeInterval, date: Date = Date(), processes: () -> [UserProcess] = UserProcess.all,
+        folder: (Int32) -> String? = ProcessLookup.workingDirectory(of:),
+        arguments: (Int32) -> [String]? = ProcessArguments.of
+    ) -> (agents: Int, background: [AgentBackgroundWork]) {
+        let shift = other - now
+        let reported = sessions.background.map { id, record in
+            var work = record.work
+            work.tasks = max(0, work.tasks - sessions.askingSubagents(of: id))
+            work.nextWakeUp = record.wakeUp.map { other + $0.due.timeIntervalSince(date) }
+            work.wakeUpDelay = record.wakeUp?.delay ?? 0
+            return work
+        }
+        let asking = sessions.asking(now: now).mapValues { (since: $0, date: date + ($0 - now)) }
+        let left = reported + commands.left(asking: asking, processes: processes, folder: folder, arguments: arguments)
+        return (sessions.unblocked(now: now).count + sessions.quiet.count, left.map {
+            var work = $0
+            work.since += shift
+            return work
+        })
+    }
+
+    func announceKeepAwake(_ text: String) {
+        context?.peek(PeekItem(key: "agents.keepAwake", text: text, symbol: "bolt.slash.fill", tint: .orange))
+    }
+
     // MARK: Actions
 
     /// How long the session's current (or last) turn has run, on the shell clock.
@@ -300,8 +332,7 @@ final class AgentsModule: NotchModule {
     /// Approvals just switched off: every waiting request goes back to the agent's own prompt.
     private func handOffIfApprovalsOff() {
         guard !approvalsOn, !sessions.approvals.isEmpty else { return }
-        for id in sessions.approvals.map(\.id) where sessions.answeredInTerminal(id) {
-            terminalBaseline[id] = nil
+        for id in sessions.approvals.map(\.id) where sessions.handToTerminal(id) {
             server.dismiss(id)
         }
         context?.withdrawPeek("live.agentApproval")
@@ -339,6 +370,8 @@ final class AgentsModule: NotchModule {
         var onScreen: Set<AgentSessions.SessionID> = visibility == .full && page == .progress ? Set(shownSessions) : []
         if visibility == .full, page == .progress, case .detail(let id) = overview { onScreen.insert(id) }
         let dropped = sessions.prune(now: now, shown: onScreen, isAlive: isAlive)
+        commands.settle(working: Set(sessions.working.map(\.id)))
+        commands.prune(now: now, isAlive: isAlive)
         dropped.forEach(server.dismiss)
         settleOverview()
         context?.changed()
@@ -347,13 +380,15 @@ final class AgentsModule: NotchModule {
     /// A waiting Claude Bash request whose command the agent has started was allowed in the
     /// terminal: it leaves the queue, its bridge is hung up on with no reply and its
     /// step runs on until its PostToolUse. Codex and other tools are left to their events.
+    /// One the notch no longer holds is watched too: the agent works again from then on.
     func probeTerminalAnswers() {
-        let waiting = Set(sessions.approvals.map(\.id))
+        let requests = sessions.unanswered + sessions.approvals, held = Set(sessions.approvals.map(\.id))
+        let waiting = Set(requests.map(\.id))
         terminalBaseline = terminalBaseline.filter { waiting.contains($0.key) }
         var answered: [String] = []
         // One child answers one request, the oldest waiting: a claimed pid is never reused.
         var claimed: [Int32: Set<Int32>] = [:]
-        for approval in sessions.approvals where Self.isProbed(approval) {
+        for approval in requests where Self.isProbed(approval) {
             guard let pid = agentPID(approval) else { continue }
             let before = terminalBaseline[approval.id] ?? []
             if let child = processes.children(of: pid).first(where: {
@@ -365,14 +400,14 @@ final class AgentsModule: NotchModule {
             }
         }
         // Claimed children stay spent for every request still waiting on the same agent.
-        for approval in sessions.approvals where !answered.contains(approval.id) {
+        for approval in requests where !answered.contains(approval.id) {
             guard let pid = agentPID(approval), let spent = claimed[pid] else { continue }
             terminalBaseline[approval.id, default: []].formUnion(spent)
         }
         guard !answered.isEmpty else { return }
-        for id in answered where sessions.answeredInTerminal(id) {
+        for id in answered where sessions.answeredInTerminal(id, now: now) {
             terminalBaseline[id] = nil
-            server.dismiss(id)
+            if held.contains(id) { server.dismiss(id) }
             Self.log.info("request answered in the terminal")
         }
         if sessions.approvals.isEmpty { context?.withdrawPeek("live.agentApproval") }
@@ -407,6 +442,9 @@ final class AgentsModule: NotchModule {
             if message.event == "UserPromptSubmit" { places.forget(message.cwd) }
             let before = sessions.sessions.first { $0.id.sessionId == message.sessionId && $0.id.agent == message.agent }
             let effect = sessions.receive(message, now: now)
+            commands.note(message, isWorking: sessions.working.contains {
+                $0.id.sessionId == message.sessionId && $0.id.agent == message.agent
+            }, now: now, date: Date())
             Self.log.info("""
                 event \(message.event, privacy: .public) session \(String(message.sessionId.suffix(6)), privacy: .public) \
                 before \(before.map { "\($0.phase)" } ?? "new", privacy: .public) steps \(before?.stepCount ?? 0) \
@@ -416,14 +454,14 @@ final class AgentsModule: NotchModule {
                 """)
             effect.dismissed.forEach(server.dismiss)
             if message.mode == .permission {
-                if effect.accepted, !approvalsOn, sessions.answeredInTerminal(message.requestId) {
+                recordBaseline(message.requestId)
+                if effect.accepted, !approvalsOn, sessions.handToTerminal(message.requestId) {
                     server.dismiss(message.requestId)
                 } else if !effect.accepted {
                     server.dismiss(message.requestId)
                 } else {
                     // A new request takes the page over from the user's choice.
                     pinned = nil
-                    recordBaseline(message.requestId)
                 }
                 if effect.accepted, hadApprovals, let approval = sessions.approvals.first(where: { $0.id == message.requestId }) {
                     // The shell peeks only when the kind first appears; later requests peek here.
@@ -439,14 +477,14 @@ final class AgentsModule: NotchModule {
                 context?.peek(finishedPeek(finished))
             }
         case .closed(let id):
-            sessions.connectionClosed(id)
+            sessions.connectionClosed(id, now: now)
         }
         settleOverview()
         context?.changed()
     }
 
     private func recordBaseline(_ id: String) {
-        guard let approval = sessions.approvals.first(where: { $0.id == id }), Self.isProbed(approval),
+        guard let approval = (sessions.approvals + sessions.unanswered).first(where: { $0.id == id }), Self.isProbed(approval),
               let pid = agentPID(approval)
         else { return }
         // A child whose arguments cannot be read yet is in the baseline too: it was already there.

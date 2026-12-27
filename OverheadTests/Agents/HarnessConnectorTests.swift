@@ -151,6 +151,48 @@ struct HarnessConnectorTests {
         #expect(box.read("\(bin)/overhead-statusline.sh") == "// fixture overhead-statusline.sh\n")
     }
 
+    /// Claude Code before 2.1.335 opens every session with a warning about a hook it does not know.
+    @Test(arguments: [("2.1.334", false), ("2.1.335", true), ("2.2.0", true), ("3.0.1", true), ("2.0.400", false), ("odd", false)])
+    func theInterruptHookIsAddedForVersionsThatKnowIt(_ version: String, _ isAdded: Bool) throws {
+        let box = HarnessSandbox()
+        box.mkdir(".claude")
+        box.write(".claude.json", #"{"lastReleaseNotesSeen":"\#(version)"}"#)
+        try box.connector("claude").connect()
+        let hooks = try #require(box.json(".claude/settings.json")["hooks"] as? [String: Any])
+        #expect((hooks["Interrupt"] != nil) == isAdded)
+        #expect(box.connector("claude").isConnected)
+        try box.connector("claude").disconnect()
+        #expect(!box.exists(".claude/settings.json"))
+    }
+
+    /// Claude Code before 2.1.101 ignores the whole settings file for a hook it does not know, and
+    /// `StopFailure` came with 2.1.78.
+    @Test(arguments: [("2.1.77", false), ("2.1.78", true), ("2.1.335", true), ("odd", false)])
+    func theFailureHooksAreAddedForVersionsThatKnowThem(_ version: String, _ isAdded: Bool) throws {
+        let box = HarnessSandbox()
+        box.mkdir(".claude")
+        box.write(".claude.json", #"{"lastReleaseNotesSeen":"\#(version)"}"#)
+        try box.connector("claude").connect()
+        let hooks = try #require(box.json(".claude/settings.json")["hooks"] as? [String: Any])
+        #expect((hooks["StopFailure"] != nil) == isAdded)
+        #expect((hooks["PostToolUseFailure"] != nil) == isAdded)
+        #expect(hooks["Stop"] != nil)
+        #expect(box.connector("claude").isConnected)
+    }
+
+    /// Connected by an older Overhead: Connect adds what is missing, and nothing twice.
+    @Test func connectAddsTheHooksAnOlderOverheadLeftOut() throws {
+        let box = HarnessSandbox()
+        box.write(".claude/settings.json", claudeSettings)
+        try box.connector("claude").connect()
+        box.write(".claude.json", #"{"lastReleaseNotesSeen":"2.1.358"}"#)
+        #expect(!box.connector("claude").isConnected)
+        try box.connector("claude").connect()
+        let hooks = try #require(box.json(".claude/settings.json")["hooks"] as? [String: [Any]])
+        #expect(hooks["Interrupt"]?.count == 1)
+        #expect(hooks["Stop"]?.count == 1)
+    }
+
     @Test func claudeDisconnectRestoresTheFileByteForByte() throws {
         let box = HarnessSandbox()
         box.write(".claude/settings.json", claudeSettings)
@@ -511,6 +553,123 @@ struct HarnessConnectorTests {
         try connector.disconnect()
         #expect(!box.exists(path))
         #expect(!box.exists(bin))
+    }
+
+    /// A new Overhead ships a new plugin: the old one still runs, but Settings must say so.
+    @Test func anOldPluginIsOutdatedUntilConnectedAgain() throws {
+        let box = HarnessSandbox()
+        let omp = box.connector("omp")
+        #expect(!omp.isOutdated)
+        try omp.connect()
+        #expect(!omp.isOutdated)
+        try Data("// newer\n".utf8).write(to: box.resources.appendingPathComponent("overhead-omp.js"))
+        #expect(omp.isOutdated)
+        try omp.connect()
+        #expect(!omp.isOutdated)
+        #expect(omp.isConnected)
+        #expect(box.read(".omp/agent/extensions/overhead.js") == "// newer\n")
+    }
+
+    /// The bridge every hook runs is shared: an old one is told too.
+    @Test func anOldBridgeIsOutdatedUntilConnectedAgain() throws {
+        let box = HarnessSandbox()
+        let claude = box.connector("claude")
+        try claude.connect()
+        try Data("# newer\n".utf8).write(to: box.resources.appendingPathComponent("overhead-bridge.sh"))
+        #expect(claude.isOutdated)
+        try claude.connect()
+        #expect(!claude.isOutdated)
+    }
+
+    /// An older Overhead wrote fewer hooks than this one.
+    @Test func hooksOfAnOlderVersionAreOutdatedNotGone() throws {
+        let box = HarnessSandbox()
+        box.write(".claude/settings.json", claudeSettings)
+        let claude = box.connector("claude")
+        #expect(!claude.isOutdated)
+        try claude.connect()
+        box.write(".claude.json", #"{"lastReleaseNotesSeen":"2.1.358"}"#)
+        let newer = box.connector("claude")
+        #expect(newer.isOutdated)
+        try newer.connect()
+        #expect(!newer.isOutdated)
+        try newer.disconnect()
+        #expect(!newer.isOutdated)
+    }
+
+    /// The user's own change to a hook is no older version, and no second hook goes beside it.
+    @Test func anEditedHookStaysConnectedAndAlone() throws {
+        let box = HarnessSandbox()
+        let claude = box.connector("claude")
+        try claude.connect()
+        let text = try #require(box.read(".claude/settings.json"))
+        let edited = text.replacingOccurrences(of: "permission claude", with: "permission claude 2>/dev/null")
+        #expect(edited != text)
+        box.write(".claude/settings.json", edited)
+        #expect(claude.isConnected)
+        #expect(!claude.isOutdated)
+        // A real update adds the new hooks only.
+        box.write(".claude.json", #"{"lastReleaseNotesSeen":"2.1.358"}"#)
+        let newer = box.connector("claude")
+        #expect(newer.isOutdated)
+        try newer.connect()
+        #expect(newer.isConnected)
+        #expect(!newer.isOutdated)
+        let hooks = try #require(box.json(".claude/settings.json")["hooks"] as? [String: [Any]])
+        #expect(hooks["PermissionRequest"]?.count == 1)
+        #expect(hooks["Interrupt"]?.count == 1)
+        let result = try newer.disconnect()
+        #expect(result.userEdited.contains { $0.contains("PermissionRequest") })
+        #expect(!newer.isOutdated)
+    }
+
+    @Test func aHookTheUserTookOutIsNoOlderVersion() throws {
+        let box = HarnessSandbox()
+        let claude = box.connector("claude")
+        try claude.connect()
+        let text = try #require(box.read(".claude/settings.json"))
+        box.write(".claude/settings.json", text.replacingOccurrences(of: "\"SubagentStop\"", with: "\"Unused\""))
+        #expect(!claude.isOutdated)
+    }
+
+    /// What Connect would refuse is not offered.
+    @Test func anUpdateThatCannotSucceedIsNotOffered() throws {
+        let box = HarnessSandbox()
+        try box.connector("claude").connect()
+        let bridge = box.url(bin + "/overhead-bridge.sh")
+        try FileManager.default.moveItem(at: bridge, to: box.url("elsewhere.sh"))
+        try FileManager.default.createSymbolicLink(at: bridge, withDestinationURL: box.url("elsewhere.sh"))
+        #expect(!box.connector("claude").isOutdated)
+    }
+
+    /// The record is gone, but the file is the plugin 1.2.2 shipped: still Overhead's own.
+    @Test func thePluginOfAnEarlierReleaseIsKnownWithoutARecord() throws {
+        let old = Data("// 1.2.2\n".utf8)
+        let box = HarnessSandbox()
+        let plugin = HarnessCopyTarget(
+            resource: "overhead-omp.js", path: ".omp/agent/extensions/overhead.js", mode: 0o644, isPlugin: true,
+            formerHashes: [HarnessHash.of(old)])
+        let omp = HarnessConnector(
+            id: "omp", name: "omp", notTested: false, hint: nil, foundPaths: [".omp"], appNames: [],
+            targets: [.copy(plugin)], coveredBy: nil, environment: box.environment)
+        box.write(plugin.path, "// 1.2.2\n")
+        #expect(omp.isConnected)
+        #expect(omp.isOutdated)
+        try omp.connect()
+        #expect(box.read(plugin.path) == "// fixture overhead-omp.js\n")
+        box.write(plugin.path, "// 1.2.2\n")
+        try omp.disconnect()
+        #expect(!box.exists(plugin.path))
+    }
+
+    /// Claude Code's older hooks still run for Devin.
+    @Test func devinStaysConnectedWhileClaudesHooksAreOutdated() throws {
+        let box = HarnessSandbox()
+        box.mkdir(".config/devin")
+        try box.connector("claude").connect()
+        box.write(".claude.json", #"{"lastReleaseNotesSeen":"2.1.358"}"#)
+        #expect(box.connector("claude").isOutdated)
+        #expect(box.connector("devin").isConnected)
     }
 
     @Test func anEditedPluginIsReportedNotRemoved() throws {

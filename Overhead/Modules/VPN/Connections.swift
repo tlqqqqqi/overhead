@@ -161,6 +161,9 @@ struct ConnectionRow: Identifiable, Equatable, Sendable {
     /// start time and no protection. A process whose path could not be read may be the
     /// tunnel: it stays listed but is never a candidate.
     var instances: [ProcessInstance] = []
+    /// One of its processes may belong to a VPN client (`ProtectionRules.isUnidentified`): Drop
+    /// all leaves the app out, its own Drop still works.
+    var isUnidentified = false
 
     var traffic: Double { (down ?? 0) + (up ?? 0) }
     /// Rows Drop all skips and that get no Drop button.
@@ -226,6 +229,7 @@ struct ConnectionsState {
                 row.protection = row.protection ?? reason
             } else if let path = identity.path, let start = identity.start {
                 row.instances.append(ProcessInstance(pid: process.pid, start: start, path: path))
+                if rules.isUnidentified(path: path) { row.isUnidentified = true }
             }
             row.connections += established.count
             for socket in established {

@@ -63,7 +63,7 @@ enum VideoLink {
         case "youtu.be", "vimeo.com", "redd.it", "fb.watch", "dailymotion.com":
             return !parts.isEmpty
         case "x.com", "twitter.com":
-            return parts.count >= 3 && parts[1] == "status"
+            return xPostID(parts) != nil
         case "instagram.com":
             // "/reel/<id>" or, in newer links, "/<account>/reel/<id>" (yt-dlp's instagram).
             let kinds = ["reel", "reels", "p", "tv"]
@@ -112,6 +112,12 @@ enum VideoLink {
         return host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
     }
 
+    /// The post in "/<account>/status/<id>" or "/i/web/status/<id>".
+    private static func xPostID(_ parts: [String]) -> String? {
+        let post = parts.starts(with: ["i", "web"]) ? Array(parts.dropFirst()) : parts
+        return post.count >= 3 && post[1] == "status" ? post[2] : nil
+    }
+
     /// The video's id when the link names one, shown on a card until yt-dlp gives the title.
     static func videoID(of url: URL) -> String? {
         if let pin = PinterestLink.pinID(of: url) { return pin }
@@ -123,7 +129,7 @@ enum VideoLink {
         case "youtu.be", "vimeo.com", "redd.it":
             return parts.first
         case "x.com", "twitter.com":
-            return parts.count >= 3 && parts[1] == "status" ? parts[2] : nil
+            return xPostID(parts)
         case let site? where ["vk.com", "vk.ru", "vkvideo.ru"].contains(site):
             return vkID(url, site: site)
         case let site? where site.hasPrefix("music.yandex."):

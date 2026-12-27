@@ -15,8 +15,8 @@ struct AgentsSettingsView: View {
     var body: some View {
         Section {
             ForEach(harnesses.rows) { row in
-                HarnessRowView(row: row) {
-                    if row.isConnected { harnesses.disconnect(row.id) } else { harnesses.requestConnect(row.id) }
+                HarnessRowView(row: row, disconnect: { harnesses.disconnect(row.id) }) {
+                    if row.isConnected, !row.isOutdated { harnesses.disconnect(row.id) } else { harnesses.requestConnect(row.id) }
                 }
             }
         } header: {
@@ -60,16 +60,17 @@ struct AgentsSettingsView: View {
 /// Mark, name, status and the lines under it, then the button.
 struct HarnessRowView: View {
     let row: HarnessRow
+    let disconnect: () -> Void
     let action: () -> Void
 
     var body: some View {
         HStack(alignment: .center, spacing: 10) {
-            HarnessMark(id: row.id, dimmed: !row.isFound && !row.isConnected)
+            HarnessMark(id: row.id, dimmed: !row.isFound && !row.isConnected && !row.isOutdated)
             VStack(alignment: .leading, spacing: 1) {
                 Text(row.name)
                 Text(row.status)
                     .font(.system(size: 11))
-                    .foregroundStyle(row.isConnected ? AnyShapeStyle(.green) : AnyShapeStyle(.secondary))
+                    .foregroundStyle(row.isOutdated ? AnyShapeStyle(.orange) : row.isConnected ? AnyShapeStyle(.green) : AnyShapeStyle(.secondary))
                 if row.notTested {
                     Text("Not tested").font(.system(size: 11)).foregroundStyle(.secondary)
                 }
@@ -82,6 +83,7 @@ struct HarnessRowView: View {
                 }
             }
             Spacer()
+            if row.isOutdated { Button("Disconnect", action: disconnect) }
             Button(row.actionTitle, action: action)
                 .disabled(!row.canAct)
         }

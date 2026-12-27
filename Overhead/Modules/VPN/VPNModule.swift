@@ -121,7 +121,15 @@ final class VPNModule: NotchModule {
     @ObservationIgnored private let inspector: (Int32) -> ProcessIdentity
     @ObservationIgnored private let ownBundlePath: String?
     @ObservationIgnored private let bundleID: @Sendable (String) -> String?
+    @ObservationIgnored private let signingTeam: @Sendable (String) -> String?
+    /// The team of the installed VPN client with a bundle id; slow, asked off the main actor.
+    @ObservationIgnored private let clientTeam: @Sendable (String) -> String?
+    /// The listed clients' teams as of the last connections sample; a client without one here is
+    /// unknown.
+    @ObservationIgnored private var clientTeams: [String: String] = [:]
     @ObservationIgnored private var connectionsLoop: Task<Void, Never>?
+    /// The connected service at the last poll.
+    @ObservationIgnored private var connectedID: String?
     @ObservationIgnored private var trafficLoop: Task<Void, Never>?
     @ObservationIgnored private var trafficMeter = TrafficMeter()
     /// The Mac's bytes sent and received on its physical interfaces since the VPN last turned on
@@ -161,6 +169,8 @@ final class VPNModule: NotchModule {
          inspector: @escaping (Int32) -> ProcessIdentity = { ProcessInspector.finalIdentity(of: $0) },
          ownUID: uid_t = getuid(), ownPID: Int32 = getpid(), ownBundlePath: String? = Bundle.main.bundlePath,
          bundleID: @escaping @Sendable (String) -> String? = { BundleIdentifiers.shared.identifier(ofApp: $0) },
+         signingTeam: @escaping @Sendable (String) -> String? = { SigningTeams.shared.team(of: $0) },
+         clientTeam: @escaping @Sendable (String) -> String? = { SigningTeams.shared.team(ofClient: $0) },
          trafficCounters: @escaping @Sendable () -> [InterfaceCounters]? = { try? LiveNetworkReader.counters() },
          exactCounters: @escaping @Sendable () -> [InterfaceCounters]? = { ExactCounters.read() },
          bootSession: String = TrafficPeriod.currentBootSession(), speedStore: SpeedHistoryStore? = nil) {
@@ -173,6 +183,8 @@ final class VPNModule: NotchModule {
         self.inspector = inspector
         self.ownBundlePath = ownBundlePath
         self.bundleID = bundleID
+        self.signingTeam = signingTeam
+        self.clientTeam = clientTeam
         self.connections = ConnectionsState(ownUID: ownUID, rules: ProtectionRules(
             ownPID: ownPID, ownBundlePath: ownBundlePath, bundleID: bundleID))
         self.source = source
@@ -444,9 +456,11 @@ final class VPNModule: NotchModule {
         }
         if !state.stale, !state.listFailed { lastGoodPoll = now }
         settleOperation(now: now)
-        if let active = state.active, state.readings[active.id]?.status == .connected, lastUsedID != active.id {
-            remember(active.id)
-        }
+        // Remembered once per connection: a choice made while it is on stays.
+        let connected = state.active.flatMap { state.readings[$0.id]?.status == .connected ? $0.id : nil }
+        if let connected, connected != connectedID, lastUsedID != connected { remember(connected) }
+        connectedID = connected
+        closeStaleConfirm()
         published(droppedBefore: had)
         await followTunnel(serial: serial)
     }
@@ -497,20 +511,60 @@ final class VPNModule: NotchModule {
         let serial = sampleSerial
         let session = tabSession
         let result = await connectionsSource.read()
+        let readAt = context.now()
+        let teams = await readTeams(for: result)
         guard !stopped, visibility == .full, session == tabSession, serial > sampleCommitted else { return }
         sampleCommitted = serial
+        clientTeams = teams
         connections.rules = protectionRules
-        connections.apply(result, at: context.now())
+        connections.apply(result, at: readAt)
+        closeStaleConfirm()
         if let rows = connections.rows {
             let ids = Set(rows.map(\.id))
             dropFailures = dropFailures.filter { ids.contains($0.key) }
         }
     }
 
+    /// Signatures take milliseconds each, so the clients' and the sampled apps' are read here,
+    /// off the main actor; the rules then find the apps' in the cache.
+    private func readTeams(for result: ConnectionsReadResult) async -> [String: String] {
+        let providers = state.services.compactMap(\.provider)
+        let ownUID = connections.ownUID
+        let (clientTeam, signingTeam) = (clientTeam, signingTeam)
+        return await Task.detached(priority: .utility) {
+            if case .sample(_, let identities) = result {
+                let paths = identities.values.filter { $0.uid == ownUID }.compactMap(\.path)
+                for code in Set(paths.map(ProtectionRules.signedCode)) { _ = signingTeam(code) }
+            }
+            return Dictionary(providers.compactMap { id in clientTeam(id).map { (id, $0) } }, uniquingKeysWith: { a, _ in a })
+        }.value
+    }
+
     /// What protects a process now: Overhead, and the clients of the services listed now.
     var protectionRules: ProtectionRules {
-        ProtectionRules(ownPID: connections.ownPID, ownBundlePath: ownBundlePath,
-                        providers: state.services.compactMap(\.provider), bundleID: bundleID)
+        let providers = state.services.compactMap(\.provider)
+        let teams = providers.map { clientTeams[$0] }
+        return ProtectionRules(ownPID: connections.ownPID, ownBundlePath: ownBundlePath, providers: providers,
+                               clientTeams: Set(teams.compactMap { $0 }), clientTeamUnknown: teams.contains(nil),
+                               bundleID: bundleID, signingTeam: signingTeam)
+    }
+
+    /// A VPN is on, or may be, whose app cannot be told (no client named, or that app's
+    /// signature is unknown): any app listed may be part of it, so Drop all is off. Each row's
+    /// own Drop still works.
+    var dropAllBlocked: Bool {
+        state.services.contains { service in
+            guard !service.isBuiltIn, service.provider.flatMap({ clientTeams[$0] }) == nil else { return false }
+            let status = state.readings[service.id]?.status
+            return status != .disconnected && status != .invalid
+        }
+    }
+
+    /// The VPN services and their status are known now.
+    private var servicesKnown: Bool { state.loaded && !state.stale && !state.listFailed }
+
+    private var dropAllAllowed: Bool {
+        dropAvailable && !connections.failed && servicesKnown && !dropAllBlocked
     }
 
     /// The call exists and Overhead is not running as root.
@@ -543,21 +597,28 @@ final class VPNModule: NotchModule {
     /// The apps Drop all would cut; while its confirm shows, the apps it asked about. None
     /// after a failed sample.
     var dropAllCount: Int {
-        if connections.failed { return 0 }
+        if connections.failed || !servicesKnown { return 0 }
         if dropAllConfirm { return dropAllSnapshot.count }
         return DropPlan.apps(connections.rows ?? [], ownPID: connections.ownPID)
     }
 
     /// The first click of Drop all: ask inline, and freeze what is asked about.
     func askDropAll() {
-        guard dropAvailable, !connections.failed else { return }
+        guard dropAllAllowed else { return }
         let snapshot = (connections.rows ?? []).compactMap { row -> DropAllEntry? in
-            let targets = DropPlan.targets([row], ownPID: connections.ownPID)
+            let targets = DropPlan.allTargets([row], ownPID: connections.ownPID)
             return targets.isEmpty ? nil : DropAllEntry(rowID: row.id, name: row.name, instances: targets)
         }
         guard !snapshot.isEmpty else { return }
         dropAllSnapshot = snapshot
         dropAllConfirm = true
+        // The list may be 10 s old: a VPN set up since then is known before the confirm.
+        refresh()
+    }
+
+    /// A confirm whose Drop would do nothing any more goes away.
+    private func closeStaleConfirm() {
+        if dropAllConfirm, !dropAllAllowed { cancelDropAll() }
     }
 
     func cancelDropAll() {
@@ -572,21 +633,22 @@ final class VPNModule: NotchModule {
         let snapshot = dropAllSnapshot
         dropAllConfirm = false
         dropAllSnapshot = []
-        guard dropAvailable, !connections.failed else { return }
-        cut(snapshot)
+        guard dropAllAllowed else { return }
+        cut(snapshot, inAll: true)
         resampleSoon()
     }
 
     /// Each process is checked again just before its cut; one that exited, was replaced by
     /// another process on the same pid, changed owner or executable, or became protected is
     /// skipped, and its row says it could not be dropped.
-    private func cut(_ entries: [DropAllEntry]) {
+    private func cut(_ entries: [DropAllEntry], inAll: Bool = false) {
         guard !connections.failed, dropAvailable else { return }
         let rules = protectionRules
         for entry in entries {
             var ok = !entry.missing
             for target in entry.instances {
-                guard DropPlan.stillSame(target, now: inspector(target.pid), ownUID: connections.ownUID, rules: rules) else {
+                guard DropPlan.stillSame(target, now: inspector(target.pid), ownUID: connections.ownUID, rules: rules,
+                                         inAll: inAll) else {
                     ok = false
                     continue
                 }

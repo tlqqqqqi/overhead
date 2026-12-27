@@ -275,6 +275,7 @@ struct EditChooserView: View {
 
 /// One row of a small in-panel menu: hover fills it with the accent, as a menu does.
 struct ChooserRow: View {
+    /// An empty name keeps the symbol's place free, as beside a menu's check mark.
     var symbol: String?
     let title: String
     var shortcut: String?
@@ -288,7 +289,8 @@ struct ChooserRow: View {
         Button(action: action) {
             HStack(spacing: 8) {
                 if let symbol {
-                    Image(systemName: symbol)
+                    Image(systemName: symbol.isEmpty ? "checkmark" : symbol)
+                        .opacity(symbol.isEmpty ? 0 : 1)
                         .font(.system(size: 12, weight: .medium))
                         .frame(width: 16)
                 }

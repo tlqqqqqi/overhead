@@ -5,8 +5,8 @@ import IOKit
 // Temperatures and fans: reliability class 3.
 // Temperatures come from the private IOHID event system (`IOHIDEventSystemClient*`), resolved at
 // run time with dlsym so nothing private is linked: if a symbol is gone, the reader throws and
-// only the sensors tile hides. Fans come from the AppleSMC user client, read only; the Air has
-// no `FNum` key, so it shows no fan UI. No code is copied from other monitors; the SMC struct
+// only the sensors tile hides. Fans come from the AppleSMC user client, read only; a Mac
+// without fans (an Air) has no `FNum` key, so it shows no fan UI. No code is copied from other monitors; the SMC struct
 // layout mirrors the kernel's SMCKeyData_t, which open-source monitors (Stats, MIT) document.
 
 struct SensorReading: Equatable, Sendable {

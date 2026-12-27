@@ -52,6 +52,8 @@ struct VPNConnectionsCadenceTests {
 struct VPNConnectionDropTests {
     static func shown() async -> VPNModuleRig {
         let rig = VPNModuleRig()
+        // Drop all waits for the VPN services.
+        await rig.poll()
         rig.module.visibilityChanged(.full)
         await rig.sampleConnections()
         return rig
@@ -221,6 +223,7 @@ struct VPNConnectionDropSafetyTests {
         unreadable[800] = ProcessIdentity(uid: NettopFixture.me, path: nil, start: NettopFixture.started(800))
         let identities = unreadable
         await rig.connections.update { $0.result = .sample(ConnectionsParser.parse(NettopFixture.text), identities) }
+        await rig.poll()
         rig.module.visibilityChanged(.full)
         await rig.sampleConnections()
         let row = try #require(rig.module.connections.rows?.first { $0.pids == [800] })

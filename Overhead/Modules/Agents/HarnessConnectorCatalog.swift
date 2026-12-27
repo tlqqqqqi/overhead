@@ -19,7 +19,7 @@ enum HarnessCatalog {
 
     static func connectors(_ environment: HarnessEnvironment) -> [HarnessConnector] {
         let claude = connector("claude", "Claude Code", found: [".claude"], targets: [
-            .hooks(claudeStyle(path: ".claude/settings.json", agent: "claude")),
+            .hooks(claudeStyle(path: ".claude/settings.json", agent: "claude", extra: claudeOnly(environment))),
         ] + scripts, environment: environment)
         return [
             claude,
@@ -28,7 +28,8 @@ enum HarnessCatalog {
                           .hooks(claudeStyle(path: ".codex/hooks.json", agent: "codex")),
                       ] + scripts, environment: environment),
             connector("omp", "omp", found: [".omp"], targets: [
-                .copy(.init(resource: "overhead-omp.js", path: ".omp/agent/extensions/overhead.js", mode: 0o644, isPlugin: true)),
+                .copy(.init(resource: "overhead-omp.js", path: ".omp/agent/extensions/overhead.js", mode: 0o644, isPlugin: true,
+                            formerHashes: ["80269e62b8f91af1cde3d7d9b2ece61541551cb9c1ca66aad80e3b02a49be3c3"])), // 1.2.2
             ], environment: environment),
             connector("opencode", "OpenCode", notTested: true, found: [".config/opencode"], apps: ["OpenCode.app"], targets: [
                 .copy(.init(resource: "overhead-opencode.js", path: ".config/opencode/plugins/overhead.js", mode: 0o644, isPlugin: true)),
@@ -75,8 +76,37 @@ enum HarnessCatalog {
         return .obj(["matcher": .string(matcher), "hooks": .array([hooks])])
     }
 
+    /// How a turn ends without a Stop, which only Claude Code tells. An `Interrupt` hook is never
+    /// async there, and a version that does not know it opens every session with a warning. Before
+    /// 2.1.101 one unknown hook made Claude Code ignore the whole settings file, so no hook goes to
+    /// a version that may not know it.
+    private static func claudeOnly(_ environment: HarnessEnvironment) -> [(key: String, value: V)] {
+        let event = command("event", "claude")
+        let version = claudeVersion(environment)
+        guard isVersion(version, atLeast: [2, 1, 78]) else { return [] }
+        var entries = [
+            (key: "PostToolUseFailure", value: group(hook(event, async: true), matcher: "*")),
+            (key: "StopFailure", value: group(hook(event, async: true))),
+        ]
+        if isVersion(version, atLeast: [2, 1, 335]) { entries.append((key: "Interrupt", value: group(hook(event)))) }
+        return entries
+    }
+
+    /// The newest Claude Code that ran here, from its own state file; nil when it does not say.
+    private static func claudeVersion(_ environment: HarnessEnvironment) -> String? {
+        guard let data = FileManager.default.contents(atPath: environment.url(".claude.json").path),
+              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+        return root["lastReleaseNotesSeen"] as? String
+    }
+
+    /// `StopFailure` came with 2.1.78, `Interrupt` with 2.1.335. False when the version is unknown.
+    private static func isVersion(_ version: String?, atLeast least: [Int]) -> Bool {
+        let parts = (version ?? "").split(separator: ".").map { Int($0) ?? 0 }
+        return parts.count == 3 && !parts.lexicographicallyPrecedes(least)
+    }
+
     /// docs/install.md step 7, in install.sh's order and key order.
-    private static func claudeStyle(path: String, agent: String) -> HarnessHooksTarget {
+    private static func claudeStyle(path: String, agent: String, extra: [(key: String, value: V)] = []) -> HarnessHooksTarget {
         let event = command("event", agent)
         return HarnessHooksTarget(path: path, skeleton: .object([]), container: ["hooks"], style: .list, entries: [
             ("PermissionRequest", group(hook(command("permission", agent), timeout: 120), matcher: "*")),
@@ -87,7 +117,7 @@ enum HarnessCatalog {
             ("SubagentStop", group(hook(event, async: true))),
             ("Stop", group(hook(event, async: true))),
             ("SessionEnd", group(hook(event, async: true))),
-        ])
+        ] + extra)
     }
 
     /// Devin's own hooks: Claude's format without `async` (Devin does not document it) and
@@ -138,7 +168,8 @@ enum HarnessCatalog {
             return nil
         }
         let claude = connectors(environment).first { $0.id == "claude" }
-        if claude?.isConnected == true {
+        // Hooks an older version wrote still run.
+        if claude?.isConnected == true || claude?.isOutdated == true {
             return .init(note: "Devin runs Claude Code's hooks, which are connected; nothing to write.", isConnected: true)
         }
         return .init(note: "Devin runs Claude Code's hooks: connect Claude Code and Devin's prompts show in the notch.",

@@ -124,11 +124,30 @@ function entries(agent) {
         if (matcher) group = { matcher: '*', hooks: group.hooks };
         return [group];
     };
-    return {
+    var all = {
         PermissionRequest: [{ matcher: '*', hooks: [{ type: 'command', timeout: 120, command: cmd('permission') }] }],
         PreToolUse: event(true), PostToolUse: event(true), UserPromptSubmit: event(false),
         SubagentStart: event(false), SubagentStop: event(false), Stop: event(false), SessionEnd: event(false)
     };
+    if (agent === 'claude') {
+        // Claude Code before 2.1.101 ignores the whole settings file for one hook it does not know.
+        if (isClaudeAtLeast(78)) {
+            all.PostToolUseFailure = event(true);
+            all.StopFailure = event(false);
+        }
+        // Never async there, and Claude Code before 2.1.335 warns about it at every start.
+        if (isClaudeAtLeast(335)) all.Interrupt = [{ hooks: [{ type: 'command', command: cmd('event') }] }];
+    }
+    return all;
+}
+// 2.1.<patch> or later; false when the version is unknown.
+function isClaudeAtLeast(patch) {
+    var home = ObjC.unwrap($.NSProcessInfo.processInfo.environment.objectForKey('HOME'));
+    var seen = '';
+    try { seen = String(JSON.parse(read(home + '/.claude.json')).lastReleaseNotesSeen); } catch (e) {}
+    var v = seen.split('.').map(function (n) { return parseInt(n, 10) || 0; });
+    if (v.length !== 3) return false;
+    return v[0] !== 2 ? v[0] > 2 : v[1] !== 1 ? v[1] > 1 : v[2] >= patch;
 }
 function run(argv) {
     var op = argv[0];
@@ -142,7 +161,7 @@ function run(argv) {
         var all = entries(argv[1]);
         return Object.keys(all).map(function (name) {
             var h = all[name][0].hooks[0];
-            return (name + '                  ').slice(0, 18) + h.command + (h.async ? '  (async)' : '  (waits up to 120 s)');
+            return (name + '                  ').slice(0, 18) + h.command + (h.async ? '  (async)' : h.timeout ? '  (waits up to 120 s)' : '');
         }).join('\n');
     }
     // merge <file> <agent> | unmerge <file>: prints how many entries changed.
@@ -333,7 +352,8 @@ connect_agents() {
             "Overhead shows Claude Code and Codex sessions and lets you Allow or Deny a command from the notch."
         [ -n "$pairs" ] || { say "Neither ~/.claude nor ~/.codex exists; nothing to connect."; return 0; }
         say "These hooks would be added to ~/.claude/settings.json; ~/.codex/hooks.json gets the same"
-        say "with 'codex' in place of 'claude'. Both files are backed up first; your own entries stay."
+        say "with 'codex' in place of 'claude', without PostToolUseFailure, StopFailure and Interrupt."
+        say "Both files are backed up first; your own entries stay."
         jxa preview claude | sed 's/^/      /'
         ask "Copy the bridge scripts to $BIN and add these hooks?" || return 0
     fi

@@ -242,6 +242,10 @@ hairline `separator` only between long lists.
 - **Update** (beside the gear, every tab): a 22 pt accent capsule, 12 semibold, only while a newer
   release waits; a `surfaceHover` capsule with the percentage while it downloads. An arrow alone
   where the word has no room beside the camera.
+- **Keep awake** (beside the gear, Home only): a 13 pt bolt, outlined while off, filled in
+  `Palette.keepAwake` while on, orange when the Mac is not held as asked. Its menu is the gear menu's
+  panel; Manual opens a second panel to its left. Beside the narrowest Home the Update button moves to
+  the camera's left.
 - **Floating controls outside the body:** `.buttonStyle(.glass)`.
 
 ### Progress

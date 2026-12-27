@@ -190,6 +190,29 @@ struct DeleteItemModuleTests {
         await module.settle()
         #expect(await rig.source.edits == [.deleteReminder("u1")])
     }
+
+    /// A delete written as the panel closed fails unseen; its line waits for the panel.
+    @Test func aDeleteThatFailsWhileHiddenSaysSoWhenShownAgain() async throws {
+        let rig = await EditFixture.rig()
+        let module = rig.module
+        await rig.source.update { $0.failWrites = true }
+        module.delete(try EditFixture.subject(module, "Lunch"))
+        module.visibilityChanged(.hidden)
+        await module.settle()
+        rig.scheduler.fire()
+        module.visibilityChanged(.full)
+        await module.settle()
+        #expect(module.agendaLine == .failed("Could not delete “Lunch”"))
+        rig.scheduler.fire()
+        #expect(module.agendaLine == nil)
+    }
+
+    @Test func aFailedTickSaysSo() async throws {
+        let rig = await EditFixture.rig()
+        await rig.source.update { $0.failWrites = true }
+        await rig.module.toggle("t1")?.value
+        #expect(rig.module.agendaLine == .failed("Could not update “Send notes”"))
+    }
 }
 
 /// A pending (hidden) delete never peeks: its occurrence leaves reminder planning at once.

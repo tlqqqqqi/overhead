@@ -28,7 +28,8 @@ struct WeatherReport: Codable, Equatable, Sendable {
         var windSpeed: Double
         /// Degrees the wind comes from (0 north, 90 east).
         var windDirection: Double
-        var uvIndex: Double
+        /// Nil when the model gives none.
+        var uvIndex: Double?
     }
 
     struct Hour: Codable, Equatable, Sendable {
@@ -229,7 +230,8 @@ struct WeatherFormat {
     }
 
     /// The UV index with its WHO band: "2 Low", "7 High".
-    static func uv(_ index: Double) -> String {
+    static func uv(_ index: Double?) -> String {
+        guard let index else { return "--" }
         let value = Int(index.rounded())
         let band = switch value {
         case ..<3: "Low"
@@ -273,6 +275,11 @@ struct WeatherFormat {
         calendar.timeZone = report.timeZone
         let today = calendar.startOfDay(for: now)
         return report.days.filter { $0.date >= today.addingTimeInterval(-3600) }
+    }
+
+    /// The place's day now: after midnight the forecast's second day; nil when it has none.
+    static func today(_ report: WeatherReport, now: Date) -> WeatherReport.Day? {
+        upcomingDays(report, now: now).first
     }
 
     /// The next two sunrises and sunsets from now, in order: after midday, today's sunset and
@@ -328,7 +335,7 @@ struct WeatherFormat {
             }
             lead = WeatherCondition(code: common ?? report.current.code).name
         }
-        guard includesRange, let today = report.today else { return lead + "." }
+        guard includesRange, let today = Self.today(report, now: now) else { return lead + "." }
         return "\(lead). High \(temperature(today.high)), low \(temperature(today.low))."
     }
 }

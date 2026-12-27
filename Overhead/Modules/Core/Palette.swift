@@ -13,6 +13,7 @@ enum Palette {
     static let download = Color.blue
     static let vpn = Color.teal
     static let agentApproval = Color.blue  // calm, never red
+    static let keepAwake = Color(red: 0.55, green: 0.54, blue: 1)
 
     // Agents
     static let claude = Color.orange

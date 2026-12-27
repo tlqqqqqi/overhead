@@ -18,6 +18,7 @@ final class Bench {
     var swapped: [String] = []
     var pages = 0
     var quits = 0
+    var kept = 0
     var discarded = 0
     var duringLatest: (@MainActor () async -> Void)?
     var failedVersion: String?
@@ -52,6 +53,7 @@ final class Bench {
                 busy: { [self] in busy },
                 openReleasePage: { [self] in pages += 1 },
                 quit: { [self] in quits += 1 },
+                beforeRestart: { [self] in kept += 1 },
                 now: { [self] in now },
                 after: { [self] delay, work in ticks.append((delay, work)) }
             )
@@ -115,6 +117,23 @@ struct UpdaterTests {
         await updater.check()
         #expect(updater.phase == .needsMacOS("27.0"))
         #expect(updater.release == nil)
+    }
+
+    /// What the restart carries over is kept as the app really quits for it, not before.
+    @Test func onlyAQuitForTheUpdateKeepsWhatTheRestartCarries() async {
+        let bench = Bench()
+        let updater = bench.updater()
+        updater.willQuit()
+        await updater.check()
+        await updater.install()
+        #expect(updater.phase == .restarting)
+        #expect(bench.kept == 0)
+        updater.willQuit()
+        #expect(bench.kept == 1)
+        // Something kept the app from quitting; a later quit is an ordinary one.
+        bench.tick()
+        updater.willQuit()
+        #expect(bench.kept == 1)
     }
 
     @Test func itChecksOnceADayByItself() async {

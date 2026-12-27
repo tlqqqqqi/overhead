@@ -8,7 +8,10 @@
 //   before_agent_start (reason "prompt")  -> UserPromptSubmit
 //   tool_call                             -> PreToolUse
 //   tool_result                           -> PostToolUse
-//   agent_end (settled, not willContinue) -> Stop
+//   agent_end (settled, or only waiting   -> Stop, with the background jobs still running
+//     for background jobs)
+//   a job that ends after that            -> SubagentStop, with the jobs left
+//   agent_start on a job's result         -> TurnStart
 //   session_shutdown                      -> SessionEnd
 //   tool_approval_requested               -> PermissionRequest (mode permission when omp lets an
 //                                            extension answer, else a progress event)
@@ -25,6 +28,8 @@ import { randomBytes } from "node:crypto";
 
 /** How long an event send may take before it is dropped. */
 const EVENT_DEADLINE_MS = 2000;
+/** How often the jobs left running after a turn are counted. */
+const JOBS_INTERVAL_MS = 2000;
 /** The bridge's default wait for an answer. */
 const DEFAULT_ASK_TIMEOUT_MS = 100_000;
 /** A reply longer than this is not `<id> allow|deny`. */
@@ -228,7 +233,58 @@ function report(ctx            , name        , fields                           
 /** Tool inputs by call id, so an approval (whose event has no input) can show what it runs. */
 const MAX_REMEMBERED_INPUTS = 64;
 
+/** The background jobs running now, by count only; null when omp does not say. */
+function runningJobs(ctx            )                                  {
+    try {
+        const running = ctx?.getAsyncJobSnapshot?.()?.running;
+        return Array.isArray(running) ? running.map(() => ({ status: "running" })) : null;
+    } catch {
+        return null;
+    }
+}
+
 export default function overhead(pi        )       {
+    /** The finished turn whose jobs are watched; omp has no event for their end. */
+    let watched                                                         = null;
+    const sendJobs = (session                                         , jobs           ) =>
+        sendEvent({ hook_event_name: "SubagentStop", ...session, background_tasks: jobs });
+    const watchJobs = (ctx            , count        ) => {
+        const session = sessionOf(ctx);
+        if (!session || count === 0) return;
+        const watch      = { session, count, timer: undefined };
+        watched = watch;
+        watch.timer = setInterval(() => {
+            const jobs = runningJobs(ctx);
+            if (jobs === null) return;
+            // /fork gives this process a new session, and the jobs go with it.
+            const current = sessionOf(ctx);
+            if (current && current.session_id !== watch.session.session_id) {
+                void sendJobs(watch.session, []);
+                watch.session = current;
+                watch.count = 0;
+            }
+            if (jobs.length !== watch.count) void sendJobs(watch.session, jobs);
+            watch.count = jobs.length;
+            if (watch.count === 0) clearInterval(watch.timer);
+        }, JOBS_INTERVAL_MS);
+        // Never keeps omp from exiting.
+        watch.timer.unref?.();
+    };
+    /** Something new begins: its end tells what is left. A session left behind has nothing more. */
+    const endWatch = (ctx            )          => {
+        const watch = watched;
+        if (!watch) return false;
+        watched = null;
+        clearInterval(watch.timer);
+        const current = sessionOf(ctx);
+        if (current && current.session_id !== watch.session.session_id) void sendJobs(watch.session, []);
+        return true;
+    };
+    // Still watched here: no prompt began this turn, a job's result woke it.
+    pi.on("agent_start", (_event, ctx) => {
+        if (endWatch(ctx)) void report(ctx, "TurnStart", () => ({}));
+    });
+
     const inputs = new Map                 ();
     const remember = (toolCallId         , input         ) => {
         if (typeof toolCallId !== "string") return;
@@ -258,6 +314,7 @@ export default function overhead(pi        )       {
         // "revive" restarts a session with no user prompt.
         if (event?.reason !== undefined && event.reason !== "prompt") return;
         if (typeof event?.prompt !== "string") return;
+        endWatch(ctx);
         void report(ctx, "UserPromptSubmit", () => ({ prompt: event.prompt }));
     });
 
@@ -280,11 +337,17 @@ export default function overhead(pi        )       {
     });
 
     pi.on("agent_end", (event, ctx) => {
-        if (event?.willContinue === true) return;
+        if (event?.willContinue === true && event?.awaitingAsyncWork !== true) return;
+        endWatch(ctx);
+        const jobs = runningJobs(ctx);
         void report(ctx, "Stop", () => {
             const text = lastAssistantText(event?.messages);
-            return text === undefined ? {} : { last_assistant_message: text };
+            return {
+                ...(text === undefined ? {} : { last_assistant_message: text }),
+                ...(jobs === null ? {} : { background_tasks: jobs }),
+            };
         });
+        watchJobs(ctx, jobs?.length ?? 0);
     });
 
     // omp's own approval prompt. Overhead answers it only where omp lets an extension answer
@@ -353,6 +416,7 @@ export default function overhead(pi        )       {
     // omp may exit right after shutdown, so this one waits until the line is written
     // (bounded by the event deadline; instant when the socket is missing).
     pi.on("session_shutdown", async (_event, ctx) => {
+        endWatch(ctx);
         await Promise.all([...pending.entries()].map(([approvalId, request]) => {
             pending.delete(approvalId);
             request.cancel();

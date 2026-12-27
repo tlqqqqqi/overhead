@@ -32,6 +32,8 @@ final class Updater {
         var busy: @MainActor () -> String?
         var openReleasePage: @MainActor () -> Void
         var quit: @MainActor () -> Void
+        /// The app quits now, and the new copy starts.
+        var beforeRestart: @MainActor () -> Void = {}
         var now: @MainActor () -> Date
         var after: @MainActor (TimeInterval, @escaping @MainActor () -> Void) -> Void
     }
@@ -162,8 +164,10 @@ final class Updater {
         }
     }
 
-    /// The app quits before the restart it waited for: the staged copy goes too.
+    /// The app quits: for the update, or before the restart it waited for, and then the staged
+    /// copy goes too.
     func willQuit() {
+        if phase == .restarting { services.beforeRestart() }
         if case .waiting = phase, let prepared { services.discard(prepared) }
     }
 
@@ -201,11 +205,12 @@ final class Updater {
 
 extension Updater {
     /// Work a restart would cut off.
-    static func busy(modules: [any NotchModule]) -> String? {
+    static func busy(modules: [any NotchModule], keepAwake: KeepAwake? = nil) -> String? {
         // AppKit ignores a quit while a sheet or a modal dialog is open.
         if NSApplication.shared.modalWindow != nil || NSApplication.shared.windows.contains(where: { $0.attachedSheet != nil }) {
             return "Updates when you close the open dialog"
         }
+        if keepAwake?.isHoldingClosedLid == true { return "Updates when you open the lid" }
         for module in modules {
             if let shelf = module as? ShelfModule {
                 if shelf.downloads.cards.contains(where: { $0.isRunning || $0.isQueued }) { return "Updates when the download finishes" }
@@ -216,7 +221,10 @@ extension Updater {
         return nil
     }
 
-    static func live(settings: SettingsStore, backend: SettingsBackend, modules: [any NotchModule]) -> Updater {
+    static func live(
+        settings: SettingsStore, backend: SettingsBackend, modules: [any NotchModule],
+        keepAwake: @escaping @MainActor () -> KeepAwake?
+    ) -> Updater {
         let info = Bundle.main.infoDictionary
         let os = ProcessInfo.processInfo.operatingSystemVersion
         let app = Bundle.main.bundleURL
@@ -234,9 +242,10 @@ extension Updater {
                 discard: { _ in installer.discard() },
                 takeFailedVersion: { swap.takeFailedVersion() },
                 canInstall: { installer.canReplaceApp },
-                busy: { busy(modules: modules) },
+                busy: { busy(modules: modules, keepAwake: keepAwake()) },
                 openReleasePage: { NSWorkspace.shared.open(UpdateRelease.page) },
                 quit: { NSApplication.shared.terminate(nil) },
+                beforeRestart: { keepAwake()?.keepForUpdate() },
                 now: { Date() },
                 after: { delay, work in
                     DispatchQueue.main.asyncAfter(deadline: .now() + delay) { MainActor.assumeIsolated { work() } }

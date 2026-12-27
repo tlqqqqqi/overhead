@@ -69,6 +69,25 @@ struct OpenMeteoTests {
         #expect(try OpenMeteo.place(from: WeatherFixture.geocodingJSON).name == "Berlin")
         #expect(throws: WeatherError.placeNotFound) { try OpenMeteo.place(from: WeatherFixture.noPlaceJSON) }
     }
+
+    @Test func aMissingUVIndexIsNotZero() throws {
+        var json = try #require(JSONSerialization.jsonObject(with: WeatherFixture.forecastJSON()) as? [String: Any])
+        var current = try #require(json["current"] as? [String: Any])
+        current["uv_index"] = NSNull()
+        json["current"] = current
+        let report = try OpenMeteo.report(from: JSONSerialization.data(withJSONObject: json), coordinate: WeatherFixture.berlin,
+                                          placeName: nil, fetchedAt: WeatherFixture.start)
+        #expect(report.current.uvIndex == nil)
+        #expect(WeatherFormat.uv(nil) == "--")
+    }
+
+    @Test func afterMidnightHighAndLowAreTheNewDays() throws {
+        let report = try OpenMeteo.report(from: WeatherFixture.forecastJSON(), coordinate: WeatherFixture.berlin,
+                                          placeName: nil, fetchedAt: WeatherFixture.start)
+        #expect(WeatherFormat.today(report, now: WeatherFixture.start)?.high == 7.2)
+        #expect(WeatherFormat.today(report, now: WeatherFixture.start.addingTimeInterval(86_400))?.high == 8.2)
+        #expect(WeatherFormat.today(report, now: WeatherFixture.start.addingTimeInterval(30 * 86_400)) == nil)
+    }
 }
 
 struct WeatherFormatTests {

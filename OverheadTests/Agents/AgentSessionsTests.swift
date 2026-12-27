@@ -108,7 +108,7 @@ struct AgentSessionsTests {
     @Test func aClosedConnectionDropsItsRequest() {
         var sessions = AgentSessions()
         _ = sessions.receive(agentPermission("a"), now: 1)
-        sessions.connectionClosed("a")
+        sessions.connectionClosed("a", now: 2)
         #expect(sessions.approvals.isEmpty)
         #expect(sessions.decide("a", .allow) == nil)
     }
@@ -336,7 +336,7 @@ struct AgentSessionsTests {
         var sessions = AgentSessions()
         _ = sessions.receive(agentHook("PreToolUse", tool: "Bash", summary: "git push"), now: 1)
         _ = sessions.receive(agentPermission("a", summary: "git push"), now: 1.1)
-        sessions.connectionClosed("a")
+        sessions.connectionClosed("a", now: 2)
         #expect(sessions.sessions.first?.steps.map(\.state) == [.failed])
     }
 

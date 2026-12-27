@@ -9,8 +9,11 @@ struct NotchRootView: View {
     var motion: MotionPreset { controller.motion }
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    /// The gear's small menu in the open body.
-    @State private var gearMenuOpen = false
+    /// The small menu open in the open body: the gear's or the bolt's.
+    enum OpenMenu { case gear, keepAwake, keepAwakeTimes }
+    @State var openMenu: OpenMenu?
+    private var gearMenuOpen: Bool { openMenu == .gear }
+    private var keepAwakeMenuOpen: Bool { openMenu == .keepAwake || openMenu == .keepAwakeTimes }
 
     /// The panel's own coordinate space (top-left origin), shared with the edit footprint.
     static let space = "panel"
@@ -26,7 +29,7 @@ struct NotchRootView: View {
         .onChange(of: controller.shell.state) {
             // The shape changed under a possibly still pointer.
             controller.recheckPointer()
-            if controller.shell.state != .open { gearMenuOpen = false }
+            if controller.shell.state != .open { openMenu = nil }
         }
         .onChange(of: controller.live) {
             // A shoulder or the island appeared or left under a possibly still pointer.
@@ -210,6 +213,8 @@ struct NotchRootView: View {
 
     /// From the open body's edge to the gear.
     private static let gearInset: CGFloat = 12
+    /// Between the gear, the bolt and the Update button.
+    private static let gearSpacing: CGFloat = 6
     /// What "Update failed", the longest word on the button, needs beside the camera.
     private static let updateButtonRoom: CGFloat = 116
 
@@ -219,21 +224,44 @@ struct NotchRootView: View {
     private func gear(notch: CGRect) -> some View {
         if !controller.isEditing {
             ZStack(alignment: .topTrailing) {
-                if gearMenuOpen {
+                if openMenu != nil {
                     // A click anywhere else in the body closes the menu.
                     Color.clear
                         .contentShape(Rectangle())
-                        .onTapGesture { gearMenuOpen = false }
+                        .onTapGesture { openMenu = nil }
                 }
+                let bolt = controller.selection.selected == .home ? controller.keepAwake : nil
+                let side = (controller.openSize.width - notch.width) / 2
+                let taken: CGFloat = bolt == nil ? 24 : 24 + Self.gearSpacing + 24
                 if let updater = controller.updater {
-                    let room = (controller.openSize.width - notch.width) / 2 - Self.gearInset - 24
-                    UpdateButton(updater: updater, compact: room < Self.updateButtonRoom) { controller.openSettings?() }
+                    let room = side - Self.gearInset - taken
+                    // Beside the narrowest Home's gear and bolt there is no room at all: it goes
+                    // to the camera's other side.
+                    let isLeft = room < Self.gearSpacing + 24
+                    UpdateButton(updater: updater, compact: (isLeft ? side - Self.gearInset : room) < Self.updateButtonRoom) { controller.openSettings?() }
                         .padding(.top, (notch.height - 24) / 2)
-                        .padding(.trailing, ShellLook.earRadius + Self.gearInset + 24 + 6)
+                        .padding(isLeft ? .leading : .trailing, ShellLook.earRadius + Self.gearInset + (isLeft ? 0 : taken + Self.gearSpacing))
+                        .frame(maxWidth: .infinity, alignment: isLeft ? .leading : .trailing)
+                }
+                if let bolt {
+                    VStack(alignment: .trailing, spacing: 4) {
+                        KeepAwakeButton(keepAwake: bolt, isOpen: keepAwakeMenuOpen) {
+                            openMenu = keepAwakeMenuOpen ? nil : .keepAwake
+                        }
+                        if keepAwakeMenuOpen {
+                            KeepAwakeMenu(
+                                keepAwake: bolt, hasRoomForTwo: controller.openSize.width >= 2 * KeepAwakeMenu.width + 100,
+                                showsTimes: Binding { openMenu == .keepAwakeTimes } set: { openMenu = $0 ? .keepAwakeTimes : .keepAwake }
+                            ) { openMenu = nil }
+                                .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .topTrailing)).animation(.easeOut(duration: 0.15)))
+                        }
+                    }
+                    .padding(.top, (notch.height - 24) / 2)
+                    .padding(.trailing, ShellLook.earRadius + Self.gearInset + 24 + Self.gearSpacing)
                 }
                 VStack(alignment: .trailing, spacing: 4) {
                     Button {
-                        gearMenuOpen.toggle()
+                        openMenu = gearMenuOpen ? nil : .gear
                     } label: {
                         Image(systemName: "gearshape")
                             .font(.system(size: 13, weight: .medium))
@@ -249,15 +277,12 @@ struct NotchRootView: View {
                             ForEach(GearMenuItem.allCases, id: \.self) { item in
                                 if item == .quit { Divider().padding(.vertical, 4).padding(.horizontal, 6) }
                                 ChooserRow(title: item.title, shortcut: item.shortcut) {
-                                    gearMenuOpen = false
+                                    openMenu = nil
                                     choose(item)
                                 }
                             }
                         }
-                        .padding(5)
-                        .frame(width: 200)
-                        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color(white: 0.16)))
-                        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(.white.opacity(0.15), lineWidth: 0.5))
+                        .menuPanel(width: 200)
                         .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .topTrailing)).animation(.easeOut(duration: 0.15)))
                     }
                 }

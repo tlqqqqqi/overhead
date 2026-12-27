@@ -88,7 +88,7 @@ enum AgentsOverview {
     }
 
     static func state(_ session: AgentSessions.Session, in sessions: AgentSessions) -> CardState {
-        if sessions.approvals.contains(where: { $0.session == session.id }) { return .needsYou }
+        if sessions.approvals.contains(where: { $0.session == session.id }) || sessions.asks(session.id) { return .needsYou }
         switch session.phase {
         case .working: return .working
         case .finished(failed: false): return .done

@@ -197,7 +197,8 @@ struct VPNModuleRig {
     static let wallNow = Date(timeIntervalSince1970: 1_000 + 2 * 3_600 + 14 * 60)
 
     init(lastUsed: String? = nil, sleeper: VPNModule.Sleeper? = nil, cutterAvailable: Bool = true,
-         ownUID: uid_t = NettopFixture.me, bundleIDs: [String: String] = [:], speedStore: SpeedHistoryStore? = nil,
+         ownUID: uid_t = NettopFixture.me, bundleIDs: [String: String] = [:],
+         teams: [String: String] = [:], clientTeams: [String: String] = VPNFixture.clientTeams, speedStore: SpeedHistoryStore? = nil,
          defaults given: UserDefaults? = nil, bootSession: String = "boot-1") {
         source = FakeVPNSource()
         connections = FakeConnectionsSource()
@@ -212,7 +213,8 @@ struct VPNModuleRig {
                            wallClock: { VPNModuleRig.wallNow }, sleeper: sleeper, connections: connections,
                            cutter: cutter, inspector: { processes.identity(of: $0) }, ownUID: ownUID,
                            ownPID: NettopFixture.ownPID, ownBundlePath: ProtectionFixture.ownBundle,
-                           bundleID: { bundleIDs[$0] }, trafficCounters: { traffic.read() }, exactCounters: { traffic.readExact() },
+                           bundleID: { bundleIDs[$0] ?? NettopFixture.bundleIDs[$0] },
+                           signingTeam: { teams[$0] }, clientTeam: { clientTeams[$0] }, trafficCounters: { traffic.read() }, exactCounters: { traffic.readExact() },
                            bootSession: bootSession, speedStore: speedStore)
         shell = VPNShellRecorder()
         module.attach(shell.context)

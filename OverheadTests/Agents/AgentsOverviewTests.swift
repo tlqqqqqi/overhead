@@ -65,6 +65,20 @@ struct AgentsOverviewTests {
         #expect(module.overviewGroups.first?.cards.first?.branch == "scratch-notes")
     }
 
+    /// Claude Code asks in the terminal only: the session waits for the user, however long.
+    @Test func aQuestionInTheTerminalNeedsYouUntilItIsAnswered() throws {
+        let (module, server, clock) = make()
+        start(server, "a", cwd: "/tmp/notes")
+        server.send(agentHook("PreToolUse", session: "a", cwd: "/tmp/notes", tool: "AskUserQuestion", summary: "AskUserQuestion", toolUseId: "q"))
+        clock.now = 50_000
+        module.checkLiveness()
+        let asking = try #require(module.overviewGroups.first?.cards.first)
+        #expect(asking.state == .needsYou)
+        #expect(asking.step == "Waiting for you")
+        server.send(agentHook("PostToolUse", session: "a", cwd: "/tmp/notes", tool: "AskUserQuestion", summary: "AskUserQuestion", toolUseId: "q"))
+        #expect(module.overviewGroups.first?.cards.first?.state == .working)
+    }
+
     // MARK: Ordering
 
     @Test func needsYouComesFirstThenWorkingThenTheMostRecent() {

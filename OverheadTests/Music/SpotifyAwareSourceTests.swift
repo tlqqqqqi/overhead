@@ -697,4 +697,37 @@ struct SpotifyAwareSourceTests {
         await source.coverTask?.value
         #expect(try #require(last(events())).artwork == Data([9]))
     }
+
+    @Test func aTransportThatFailsAfterAStopReachesNoOtherPlayer() {
+        let scripting = FakeSpotifyScripting()
+        scripting.transportWorks = false
+        scripting.holds = true
+        let (source, inner, notices, _) = make(spotifyRunning: true, scripting: scripting)
+        notices.post(notice(.playing))
+        source.send(.pause)
+        source.stop()
+        scripting.answerHeld()
+        #expect(inner.commands.isEmpty)
+    }
+
+    @Test func aSongWithTheSameTitleByAnotherArtistGetsItsOwnCover() async throws {
+        let scripting = FakeSpotifyScripting()
+        scripting.cover = ("Intro", URL(string: "https://example.com/a.jpg")!)
+        let http = FakeHTTPClient()
+        http.answer("https://example.com/a.jpg", with: Data([1]))
+        http.answer("https://example.com/b.jpg", with: Data([2]))
+        let (source, inner, notices, events) = make(spotifyRunning: true, scripting: scripting, http: http)
+        inner.emit(.update(nil))
+        func intro(by artist: String) -> SpotifyNotice {
+            SpotifyNotice(state: .playing, title: "Intro", artist: artist, album: "Album", duration: 100, position: 0, at: Date())
+        }
+        notices.post(intro(by: "One"))
+        await source.coverTask?.value
+        #expect(try #require(last(events())).artwork == Data([1]))
+        scripting.cover = ("Intro", URL(string: "https://example.com/b.jpg")!)
+        notices.post(intro(by: "Two"))
+        #expect(try #require(last(events())).artwork == nil)
+        await source.coverTask?.value
+        #expect(try #require(last(events())).artwork == Data([2]))
+    }
 }

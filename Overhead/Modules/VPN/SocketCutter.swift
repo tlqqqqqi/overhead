@@ -41,8 +41,13 @@ struct LiveSocketCutter: SocketCutter {
     }
 }
 
-/// Which pids Drop all cuts.
+/// Which pids Drop and Drop all cut.
 enum DropPlan {
+    /// What Drop all cuts: `targets` less the apps Overhead cannot identify.
+    static func allTargets(_ rows: [ConnectionRow], ownPID: Int32) -> [ProcessInstance] {
+        targets(rows.filter { !$0.isUnidentified }, ownPID: ownPID)
+    }
+
     /// Every listed app's sampled process instances except protected rows (`ProtectionRules`),
     /// pids 0 and 1, and processes whose path or start time could not be read (they have no
     /// instance).
@@ -56,20 +61,22 @@ enum DropPlan {
     /// time and executable), it is still ours and not root's, and the protection rules - with
     /// the providers listed now - still allow it. A pid that exited, or was reused by another
     /// process, fails. The pid-only system call leaves a microsecond race after this check;
-    /// nothing closes it.
-    static func stillSame(_ instance: ProcessInstance, now: ProcessIdentity, ownUID: uid_t, rules: ProtectionRules) -> Bool {
+    /// nothing closes it. For Drop all (`inAll`) it must also still be identified.
+    static func stillSame(_ instance: ProcessInstance, now: ProcessIdentity, ownUID: uid_t, rules: ProtectionRules,
+                          inAll: Bool = false) -> Bool {
         guard LiveSocketCutter.callerMayCut(uid: ownUID),
               LiveSocketCutter.allows(pid: instance.pid, ownPID: rules.ownPID),
               rules.reason(pid: instance.pid, uid: ownUID, path: instance.path) == nil,
               let uid = now.uid, uid == ownUID, uid != 0,
               let start = now.start, start == instance.start,
               let path = now.path, path == instance.path,
-              rules.reason(pid: instance.pid, uid: uid, path: path) == nil else { return false }
+              rules.reason(pid: instance.pid, uid: uid, path: path) == nil,
+              !inAll || !rules.isUnidentified(path: path) else { return false }
         return true
     }
 
     /// The apps Drop all names in its confirm ("Drop all 12 apps?").
     static func apps(_ rows: [ConnectionRow], ownPID: Int32) -> Int {
-        rows.filter { !targets([$0], ownPID: ownPID).isEmpty }.count
+        rows.filter { !allTargets([$0], ownPID: ownPID).isEmpty }.count
     }
 }

@@ -20,9 +20,13 @@ actor SCVPNSource: VPNSource {
                   Self.vpnTypes.contains(type),
                   let id = SCNetworkServiceGetServiceID(service) as String? else { return nil }
             // A Network Extension service's inner interface carries the client's bundle id.
-            let provider = SCNetworkInterfaceGetInterface(interface).flatMap { SCNetworkInterfaceGetInterfaceType($0) as String? }
+            // A built-in IPSec one carries "IPv4": macOS runs it, there is no client.
+            let isBuiltIn = type == kSCNetworkInterfaceTypeIPSec as String
+            let provider = isBuiltIn ? nil
+                : SCNetworkInterfaceGetInterface(interface).flatMap { SCNetworkInterfaceGetInterfaceType($0) as String? }
             let name = (SCNetworkServiceGetName(service) as String?) ?? provider ?? "VPN"
-            return VPNService(id: id, name: name, provider: provider, enabled: SCNetworkServiceGetEnabled(service))
+            return VPNService(id: id, name: name, provider: provider, enabled: SCNetworkServiceGetEnabled(service),
+                              isBuiltIn: isBuiltIn)
         }
         let ids = Set(services.map(\.id))
         connections = connections.filter { ids.contains($0.key) }

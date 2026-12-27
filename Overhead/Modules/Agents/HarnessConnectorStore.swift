@@ -7,6 +7,8 @@ struct HarnessRow: Identifiable, Equatable {
     let name: String
     let isFound: Bool
     let isConnected: Bool
+    /// Connected by another version of Overhead: Connect once more brings this one's hooks.
+    let isOutdated: Bool
     /// Every file it needs ships in this build.
     let isAvailable: Bool
     let notTested: Bool
@@ -16,12 +18,13 @@ struct HarnessRow: Identifiable, Equatable {
 
     var status: String {
         if !isAvailable { return "Not in this version of Overhead" }
+        if isOutdated { return "Update available" }
         if isConnected { return "Connected" }
         return isFound ? "Found" : "Not found"
     }
 
-    var actionTitle: String { isConnected ? "Disconnect" : "Connect\u{2026}" }
-    var canAct: Bool { isAvailable && (isConnected || isFound) }
+    var actionTitle: String { isOutdated ? "Update\u{2026}" : isConnected ? "Disconnect" : "Connect\u{2026}" }
+    var canAct: Bool { isAvailable && (isConnected || isOutdated || isFound) }
 }
 
 /// Settings' view of the connectors: rows, the preview before Connect, and the outcomes.
@@ -42,7 +45,7 @@ final class HarnessConnectorStore {
     func refresh() {
         rows = connectors.map { connector in
             HarnessRow(id: connector.id, name: connector.name, isFound: connector.isFound,
-                       isConnected: connector.isConnected, isAvailable: connector.isAvailable,
+                       isConnected: connector.isConnected, isOutdated: connector.isOutdated, isAvailable: connector.isAvailable,
                        notTested: connector.notTested, hint: connector.hint, message: messages[connector.id])
         }
     }
@@ -66,9 +69,13 @@ final class HarnessConnectorStore {
     func confirmPreview() {
         guard let plan = preview, let connector = connector(plan.harness) else { return }
         preview = nil
+        let isUpdate = connector.isOutdated
         do {
             let result = try connector.commit(plan)
-            messages[plan.harness] = describe(result, done: "Connected")
+            // An agent loads its plugin when it starts.
+            let isNewPlugin = plan.visibleChanges.contains { $0.kind == .copy && $0.before != nil && connector.isPluginPath($0.path) }
+            messages[plan.harness] = describe(result, done: isUpdate ? "Updated" : "Connected")
+                + (isNewPlugin ? " Restart \(connector.name) to load it." : "")
         } catch {
             messages[plan.harness] = error.localizedDescription
         }

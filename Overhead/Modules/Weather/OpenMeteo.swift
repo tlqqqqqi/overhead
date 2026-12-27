@@ -130,7 +130,7 @@ enum OpenMeteo {
             placeName: placeName, coordinate: coordinate, fetchedAt: fetchedAt, timeZoneID: f.timezone,
             current: .init(temperature: c.temperature_2m, feelsLike: c.apparent_temperature, code: c.weather_code,
                            isDay: c.is_day != 0, humidity: c.relative_humidity_2m, windSpeed: c.wind_speed_10m,
-                           windDirection: c.wind_direction_10m, uvIndex: c.uv_index ?? 0),
+                           windDirection: c.wind_direction_10m, uvIndex: c.uv_index),
             hours: hours, days: days
         )
     }

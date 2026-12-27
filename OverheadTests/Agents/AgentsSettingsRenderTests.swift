@@ -85,6 +85,23 @@ struct AgentsSettingsRenderTests {
         #expect(box.exists(".codex/hooks.json"))
     }
 
+    @Test func anOldPluginOffersItsUpdateAndSaysToRestartTheAgent() throws {
+        let box = try sandbox()
+        try box.connector("omp").connect()
+        try Data("// newer\n".utf8).write(to: box.resources.appendingPathComponent("overhead-omp.js"))
+        let store = HarnessConnectorStore(environment: box.environment)
+        func omp() -> HarnessRow? { store.rows.first { $0.id == "omp" } }
+        #expect(omp()?.status == "Update available")
+        #expect(omp()?.actionTitle == "Update\u{2026}")
+        #expect(omp()?.canAct == true)
+        let page = SettingsPageForm(title: "Agents") { AgentsSettingsView(module: module(), harnesses: store) }
+        _ = try render(page, size: CGSize(width: 620, height: 900), name: "agents-settings-update.png")
+        store.requestConnect("omp")
+        store.confirmPreview()
+        #expect(omp()?.status == "Connected")
+        #expect(omp()?.message == "Updated. Restart omp to load it.")
+    }
+
     @Test func aRefusalShowsUnderTheRow() throws {
         let box = try sandbox()
         box.write(".copilot/hooks/overhead.json", "{ broken")

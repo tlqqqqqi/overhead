@@ -88,7 +88,8 @@ for name in overhead-bridge.sh overhead-statusline.sh; do # the hooks run them t
     check "$name is in the bin folder" test -f "$BIN/$name"
 done
 check "the tools are the served files" cmp -s "$BIN/ffprobe" "$T/srv/ffprobe"
-check "Claude gets the 7 event hooks" test "$(count 'overhead-bridge.sh\\" event claude' "$HOME/.claude/settings.json")" = 7
+check "Claude gets the 7 event hooks every version knows" test "$(count 'overhead-bridge.sh\\" event claude' "$HOME/.claude/settings.json")" = 7
+check "no Interrupt hook for an unknown version" bash -c "! grep -q '\"Interrupt\"' '$HOME/.claude/settings.json'"
 check "Claude gets the permission hook" test "$(count 'overhead-bridge.sh\\" permission claude' "$HOME/.claude/settings.json")" = 1
 check "Codex gets its 8 hooks" test "$(count 'overhead-bridge.sh\\" [a-z]* codex' "$HOME/.codex/hooks.json")" = 8
 check "existing settings stay" grep -q '"say done"' "$HOME/.claude/settings.json"
@@ -99,6 +100,19 @@ check "a backup was made" test "$(find "$HOME/.claude" -name 'settings.json.over
 check "nothing was launched or opened in a trial" grep -q 'Trial install' "$T/out"
 
 check "no GitHub API call (its rate limit refuses shared IPs)" bash -c "! grep -q 'api.github.com' '$INSTALL'"
+
+for version in 2.1.77:0:0 2.1.78:1:0 2.1.334:1:0 2.1.335:1:1 3.0.0:1:1; do
+    IFS=: read -r number failure interrupt <<<"$version"
+    printf '{"lastReleaseNotesSeen":"%s"}' "$number" >"$HOME/.claude.json"
+    cp -p "$HOME/.claude/settings.json" "$T/settings-before.json"
+    check "Claude Code $number connects" run --yes --no-tools --agents
+    check "Claude Code $number gets $interrupt Interrupt hooks" test "$(count '"Interrupt"' "$HOME/.claude/settings.json")" = "$interrupt"
+    check "Claude Code $number gets $failure StopFailure hooks" test "$(count '"StopFailure"' "$HOME/.claude/settings.json")" = "$failure"
+    check "Claude Code $number gets $failure PostToolUseFailure hooks" test "$(count '"PostToolUseFailure"' "$HOME/.claude/settings.json")" = "$failure"
+    cp -p "$T/settings-before.json" "$HOME/.claude/settings.json"
+done
+rm "$HOME/.claude.json"
+find "$HOME/.claude" -name 'settings.json.overhead-backup-*' | sort | tail -n +2 | tr '\n' '\0' | xargs -0 rm -f
 
 echo "# merging again adds nothing"
 sleep 1 # backups are named by the second

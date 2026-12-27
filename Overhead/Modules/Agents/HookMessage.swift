@@ -84,6 +84,21 @@ struct HookMessage: Equatable, Sendable {
     var toolDescription: String? = nil
     /// The Agent tool's `subagent_type`: which subagent the call starts.
     var toolSubagentType: String? = nil
+    /// Tasks still running at a Stop or SubagentStop, counted only; nil when the agent does not say.
+    var backgroundTasks: Int? = nil
+    /// The session's next scheduled wake-up within a day.
+    var wakeUp: ScheduledWakeUp? = nil
+    /// Claude's `prompt_id`: which of the user's prompts the event belongs to.
+    var promptId: String? = nil
+    /// The tool runs a shell command.
+    var runsCommand = false
+}
+
+/// When a session continues by itself.
+struct ScheduledWakeUp: Equatable, Sendable {
+    var due: Date
+    /// It may come this much later.
+    var delay: TimeInterval
 }
 
 extension HookMessage {
@@ -92,7 +107,7 @@ extension HookMessage {
 
     /// Decodes one wire line: the envelope first, then the harness's own event through its
     /// adapter. Anything malformed or out of shape is nil: no decision.
-    static func decode(_ line: Data) -> HookMessage? {
+    static func decode(_ line: Data, date: Date = Date()) -> HookMessage? {
         guard line.count <= maxLineBytes,
               let root = try? JSONSerialization.jsonObject(with: line) as? [String: Any],
               (root["v"] as? NSNumber)?.intValue == 1,
@@ -123,8 +138,45 @@ extension HookMessage {
             lastReply: event.lastReply.map { clip($0, 600) },
             toolDetail: toolName.flatMap { detail(tool: $0, input: input) },
             toolDescription: reason ?? toolName.flatMap { description(tool: $0, input: input) },
-            toolSubagentType: (input as? [String: Any])?["subagent_type"] as? String
+            toolSubagentType: (input as? [String: Any])?["subagent_type"] as? String,
+            backgroundTasks: runningTasks(event.backgroundTasks),
+            wakeUp: wakeUp(event.sessionCrons, after: date),
+            promptId: event.promptId,
+            runsCommand: runsCommand(tool: toolName, input: input)
         )
+    }
+
+    /// By the tool's name, or by a command in its input: the harnesses name their shells
+    /// differently. An editor's `command` ("create") is not one.
+    static func runsCommand(tool: String?, input: Any?) -> Bool {
+        guard let tool else { return false }
+        if ["bash", "shell", "exec", "exec_command", "local_shell", "run_command", "run_shell_command", "terminal"].contains(tool.lowercased()) {
+            return true
+        }
+        guard !["Edit", "Write", "Read", "apply_patch"].contains(tool), let input = input as? [String: Any] else { return false }
+        return ["command", "cmd", "CommandLine"].contains { input[$0] is String || input[$0] is [String] }
+    }
+
+    /// The array lists tasks in flight; one it says has ended does not count.
+    static func runningTasks(_ value: Any?) -> Int? {
+        (value as? [[String: Any]])?.count { !["completed", "failed", "killed"].contains($0["status"] as? String ?? "") }
+    }
+
+    /// Looked for this far ahead.
+    static let wakeUpHorizon: TimeInterval = 86_400
+
+    /// The first of `session_crons`. Claude Code starts a recurring task late by up to half the
+    /// gap to its next run, 30 min at most, and one that runs every five minutes on time
+    /// (code.claude.com/docs/en/scheduled-tasks, Jitter).
+    static func wakeUp(_ value: Any?, after date: Date) -> ScheduledWakeUp? {
+        (value as? [[String: Any]])?.compactMap { cron -> ScheduledWakeUp? in
+            guard let schedule = (cron["schedule"] as? String).flatMap(CronSchedule.init),
+                  let due = schedule.next(after: date, within: wakeUpHorizon) else { return nil }
+            guard cron["recurring"] as? Bool ?? true else { return ScheduledWakeUp(due: due, delay: 0) }
+            let gap = schedule.next(after: due, within: 3600)?.timeIntervalSince(due) ?? 3600
+            return ScheduledWakeUp(due: due, delay: gap == 300 ? 0 : gap / 2)
+        }
+        .min { $0.due < $1.due }
     }
 
     /// A plugin's `mode: cancel` line: which harness withdraws which waiting request.
@@ -149,7 +201,7 @@ extension HookMessage {
     static func summary(tool: String, input: Any?) -> String {
         guard let input = input as? [String: Any] else { return tool }
         if let command = input["command"] as? String { return clip(command, 300) }
-        if let command = input["command"] as? [String] { return clip(command.joined(separator: " "), 300) }
+        if let command = input["command"] as? [String] { return clip(shellLine(command), 300) }
         for key in ["file_path", "notebook_path", "path"] {
             if let path = input[key] as? String { return (path as NSString).lastPathComponent }
         }
@@ -159,6 +211,18 @@ extension HookMessage {
         return tool
     }
 
+    /// An argument list as the shell line that runs it: an argument the shell would split or
+    /// expand is quoted, so the card shows where each one ends.
+    static func shellLine(_ arguments: [String]) -> String {
+        arguments.map { argument in
+            let plain = !argument.isEmpty && argument.unicodeScalars.allSatisfy {
+                $0.isASCII && ($0.properties.isAlphabetic || (48...57).contains($0.value) || "_-./:=@%+,".unicodeScalars.contains($0))
+            }
+            return plain ? argument : "'" + argument.replacingOccurrences(of: "'", with: "'\\''") + "'"
+        }
+        .joined(separator: " ")
+    }
+
     /// The longest detail kept; a bigger input is cut there.
     static let detailLimit = 8000
 
@@ -166,7 +230,7 @@ extension HookMessage {
     static func detail(tool: String, input: Any?) -> String? {
         guard let input = input as? [String: Any] else { return nil }
         let text: String? = if let command = input["command"] as? String { command }
-            else if let command = input["command"] as? [String] { command.joined(separator: " ") }
+            else if let command = input["command"] as? [String] { shellLine(command) }
             else { ["file_path", "notebook_path", "path", "url", "pattern", "query", "prompt"].lazy.compactMap { input[$0] as? String }.first }
         return text.map { $0.count > detailLimit ? String($0.prefix(detailLimit)) + "..." : $0 }
     }

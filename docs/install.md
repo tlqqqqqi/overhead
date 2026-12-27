@@ -195,16 +195,67 @@ shell scripts that ship inside the app. The one-line installer (Option A) also d
        "Stop": [{ "hooks": [{ "type": "command", "async": true,
          "command": "/bin/sh \"$HOME/Library/Application Support/Overhead/bin/overhead-bridge.sh\" event claude" }] }],
        "SessionEnd": [{ "hooks": [{ "type": "command", "async": true,
+         "command": "/bin/sh \"$HOME/Library/Application Support/Overhead/bin/overhead-bridge.sh\" event claude" }] }],
+       "PostToolUseFailure": [{ "matcher": "*", "hooks": [{ "type": "command", "async": true,
+         "command": "/bin/sh \"$HOME/Library/Application Support/Overhead/bin/overhead-bridge.sh\" event claude" }] }],
+       "StopFailure": [{ "hooks": [{ "type": "command", "async": true,
+         "command": "/bin/sh \"$HOME/Library/Application Support/Overhead/bin/overhead-bridge.sh\" event claude" }] }],
+       "Interrupt": [{ "hooks": [{ "type": "command",
          "command": "/bin/sh \"$HOME/Library/Application Support/Overhead/bin/overhead-bridge.sh\" event claude" }] }]
      }
    }
    ```
 
+   Leave `Interrupt` out if `claude --version` says less than 2.1.335: older versions warn about it
+   each time they start. Leave `PostToolUseFailure` and `StopFailure` out too if it says less than
+   2.1.78: such a version ignores your whole settings file for a hook it does not know. **Connect**
+   and the installer add each only when Claude Code is new enough.
+
 3. **Codex:** add the same entries to `~/.codex/hooks.json`, with `codex` in place of `claude` at the
-   end of each command.
+   end of each command, but without the last three, which only Claude Code has.
+
+Connected before Overhead had the last three? Click **Connect** once more in Settings > Agents. It adds
+only what is missing.
 
 The bridge never allows anything on its own: if Overhead is not running, or you do not answer, the
 agent shows its usual prompt in the terminal.
+
+### Keep the Mac awake while they work
+
+The bolt beside the gear on Home. Click it and choose:
+
+- **Auto** - the Mac stays awake, also with the lid closed, until the agents are done.
+  A command an agent leaves running, such as a build, counts for up to an hour after its turn. Only
+  Claude Code and omp report these themselves; for the others Overhead looks at the running processes, so a
+  command started in an editor's own terminal, or let go outside the project's folder, is missed.
+- **Manual** - 1 hour, 3 hours, or until you turn it off.
+- **Turn Screen Off Now** - the screen only. While the Mac is held awake everything keeps running;
+  otherwise it may sleep as usual. The bolt's tooltip says which it is.
+
+The screen turns itself off when you close the lid, and after 5 minutes without input with the lid
+open (not during a video or a call, nor with an external display). Normal sleep returns at 5% battery
+off the charger, when the Mac gets too hot, and after 12 hours in a row; the bolt is orange when the
+Mac is not held as you asked. An agent waiting for your approval or your answer does not keep the Mac
+awake, in the notch or in the terminal; what runs beside the question still does. Some questions
+Overhead cannot tell from work, and they count until the limits below: a command of another agent than Claude
+Code, or a tool from an MCP server, that only the terminal still asks about; and in Claude Code a form from an
+MCP server or a sandboxed command's question about the network. A command that Claude Code
+itself lets go with `nohup` or `&`, and does not list as a background task, is not noticed. A helper that
+another agent starts while a command runs may count for up to an hour. After you turn a plan down with a comment, the
+Mac may sleep if Claude then thinks for more than 90 seconds before its next tool.
+
+An agent that says nothing for an hour, or for two in the middle of a tool, no longer counts. Press Esc in
+Claude Code and it stops counting at once; this needs Claude Code 2.1.335 or later. Before that, and with the
+other agents, those limits apply. A scheduled wake-up of Claude Code counts from half an hour before it is
+due until it must have come, up to 30 minutes late.
+
+Behind a closed lid, a program that tells macOS someone is using the Mac (`caffeinate -u`, for example)
+ends the hold: macOS checks again 10 seconds later and the Mac goes to sleep. No app can
+prevent that. Overhead covers the lid again once you open it; after three such sleeps in a row of work it
+leaves the lid alone and the bolt stays orange: choose Off and then Auto again.
+
+Quitting Overhead ends it, and so does a crash. If the Mac still does not sleep when you close the
+lid, open Overhead once or restart the Mac: nothing in the macOS settings is changed.
 
 ## Updating
 

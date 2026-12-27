@@ -512,6 +512,7 @@ final class CalendarModule: NotchModule, TimerFinishReceiving {
             }
         } else if !wasShown {
             refresh()
+            expireFailureIfShown()
         }
         loadUndatedIfShown()
     }
@@ -840,6 +841,7 @@ final class CalendarModule: NotchModule, TimerFinishReceiving {
                 if let i = self.tasks.firstIndex(where: { $0.id == taskID }) { self.tasks[i].isDone = done }
                 if let i = self.undated?.firstIndex(where: { $0.id == taskID }) { self.undated?[i].isDone = done }
             } catch {
+                self?.showFailure("Could not update “\(task.title)”")
                 // A failed write leaves the row as it was: kept only if an earlier tick kept it.
                 if !wasKept { self?.keptVisible.remove(taskID) }
             }
@@ -1270,7 +1272,15 @@ final class CalendarModule: NotchModule, TimerFinishReceiving {
 
     private func showFailure(_ message: String) {
         failureExpiry?.cancel()
+        failureExpiry = nil
         lineFailure = message
+        expireFailureIfShown()
+    }
+
+    /// The error line's time runs only while it can be seen: a delete written as the panel
+    /// closed may fail unseen, and says so when the panel opens again.
+    private func expireFailureIfShown() {
+        guard lineFailure != nil, failureExpiry == nil, visibility != .hidden else { return }
         failureExpiry = scheduler.after(Self.undoLife) { [weak self] in self?.clearFailure() }
     }
 

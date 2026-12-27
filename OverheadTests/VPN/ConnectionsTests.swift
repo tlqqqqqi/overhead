@@ -28,6 +28,7 @@ enum NettopFixture {
 
     static let me: uid_t = 501
     static let ownPID: Int32 = 900
+    static let bundleIDs = ["/Applications/Browsy.app": "com.example.browsy"]
 
     static let identities: [Int32: ProcessIdentity] = [
         501: ProcessIdentity(uid: me, path: "/Applications/Browsy.app/Contents/MacOS/Browsy", start: started(501)),

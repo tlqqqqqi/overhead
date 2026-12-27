@@ -99,6 +99,8 @@ final class PanelController {
     @ObservationIgnored var openSettings: (() -> Void)?
     /// The Update button beside the gear; nil where there is no updater (tests).
     var updater: Updater?
+    /// The bolt beside the gear on Home; nil hides it (tests).
+    var keepAwake: KeepAwake?
 
     @ObservationIgnored private var hover = HoverIntent()
     @ObservationIgnored private let panelHeight: CGFloat

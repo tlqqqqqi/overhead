@@ -59,7 +59,7 @@ struct PlaylistInfo: Equatable, Sendable {
                 continue
             }
             let title = (entry["title"] as? String).flatMap { $0.isEmpty ? nil : $0 }
-            if let title, unavailableTitles.contains(title) || entry["availability"] as? String == "private" {
+            if title.map(unavailableTitles.contains) == true || entry["availability"] as? String == "private" {
                 unavailable += 1
                 continue
             }

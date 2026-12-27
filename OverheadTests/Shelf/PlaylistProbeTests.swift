@@ -75,6 +75,12 @@ struct PlaylistInfoTests {
         #expect(PlaylistInfo.parse(#"{"_type": "video", "id": "abc", "title": "One video"}"#) == nil)
         #expect(PlaylistInfo.parse(#"[1, 2]"#) == nil)
     }
+
+    @Test func anUntitledPrivateEntryIsNotQueued() throws {
+        let info = try #require(PlaylistInfo.parse(#"{"_type":"playlist","id":"P","entries":[{"id":"a","availability":"private"},{"id":"b"}]}"#))
+        #expect(info.entries.map(\.id) == ["b"])
+        #expect(info.unavailable == 1)
+    }
 }
 
 struct PlaylistCommandTests {

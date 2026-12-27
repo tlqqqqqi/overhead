@@ -15,6 +15,11 @@ struct HarnessEvent {
     var lastReply: String?
     /// Why the harness asks (omp guard's text); shown where Bash's description would be.
     var reason: String?
+    /// Claude's `background_tasks` and `session_crons`: what still runs and what is scheduled.
+    var backgroundTasks: Any?
+    var sessionCrons: Any?
+    /// Which of the user's prompts the event belongs to.
+    var promptId: String?
 }
 
 /// One adapter per harness: reads its native `event` object from the wire envelope and decides
@@ -50,9 +55,8 @@ enum HarnessAdapter {
         case .permission:
             guard asks, asksPermission(agent) else { return nil }
         case .event:
-            // Claude-shaped harnesses keep today's behaviour; the others never put a request
-            // into the approval queue without a bridge waiting for its answer.
-            guard !asks || [.claude, .codex, .devin].contains(agent) else { return nil }
+            // A request never enters the approval queue without a bridge waiting for its answer.
+            guard !asks else { return nil }
         }
         return adapted
     }
@@ -72,13 +76,16 @@ enum HarnessAdapter {
             prompt: event["prompt"] as? String,
             subagentId: event["agent_id"] as? String,
             subagentType: event["agent_type"] as? String,
-            lastReply: event["last_assistant_message"] as? String
+            lastReply: event["last_assistant_message"] as? String,
+            backgroundTasks: event["background_tasks"],
+            sessionCrons: event["session_crons"],
+            promptId: event["prompt_id"] as? String
         )
     }
 
     /// What our own plugins (omp extension, OpenCode plugin) send: Claude's vocabulary.
     private static func overheadShape(_ event: [String: Any], toolName: (String) -> String) -> HarnessEvent? {
-        guard let name = nonEmpty(event["hook_event_name"]), vocabulary.contains(name),
+        guard let name = nonEmpty(event["hook_event_name"]), vocabulary.union(["SubagentStop", "TurnStart"]).contains(name),
               let session = nonEmpty(event["session_id"]) else { return nil }
         return HarnessEvent(
             name: name,
@@ -89,7 +96,8 @@ enum HarnessAdapter {
             toolUseId: event["tool_use_id"] as? String,
             prompt: event["prompt"] as? String,
             lastReply: event["last_assistant_message"] as? String,
-            reason: event["reason"] as? String
+            reason: event["reason"] as? String,
+            backgroundTasks: event["background_tasks"]
         )
     }
 

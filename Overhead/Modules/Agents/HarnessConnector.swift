@@ -63,6 +63,8 @@ struct HarnessCopyTarget {
     /// written over when someone else's file is there. The bridge scripts in Overhead's own
     /// folder are shared by every harness: always refreshed, never removed.
     let isPlugin: Bool
+    /// SHA-256 of the plugins earlier releases shipped: Overhead's own, also without a record.
+    var formerHashes: Set<String> = []
 }
 
 enum HarnessTarget {
@@ -251,11 +253,35 @@ struct HarnessConnector: Identifiable {
                       let source = environment.resource(copy.resource).flatMap({ FileManager.default.contents(atPath: $0.path) })
                 else { return false }
                 let hash = HarnessHash.of(data)
-                guard hash == HarnessHash.of(source) || hash == record?.files[copy.path]?.afterHash else { return false }
+                guard hash == HarnessHash.of(source) || hash == record?.files[copy.path]?.afterHash || copy.formerHashes.contains(hash) else { return false }
             case .copy: continue
             }
         }
         return true
+    }
+
+    /// Connected by another version of Overhead, and Connect would bring this one's files and hooks.
+    /// A hook the user took out or changed is no sign of another version.
+    var isOutdated: Bool {
+        guard coveredBy?(environment) == nil else { return false }
+        let record = loadRecord()
+        var hasHooks = false, misses = false, isFresh = true
+        for target in targets {
+            switch target {
+            case let .hooks(hooks):
+                guard let container = (try? readJSON(hooks).root)?.value(at: hooks.container) else { return false }
+                if !hooks.markers.isDisjoint(with: container.homeAsVariable(environment.home.path).allStrings) { hasHooks = true }
+                let written = Set(record?.files[hooks.path]?.added.map(\.key) ?? [])
+                if hooks.style == .list, hooks.entries.contains(where: {
+                    !written.contains($0.key) && !Self.present($0, in: container, style: .list, home: environment.home.path)
+                }) { misses = true }
+            case let .copy(copy):
+                guard let source = environment.resource(copy.resource).flatMap({ FileManager.default.contents(atPath: $0.path) }) else { return false }
+                if (try? HarnessFileState.read(environment.url(copy.path)).data) != source { isFresh = false }
+            }
+        }
+        guard isConnected ? !isFresh : hasHooks && misses else { return false }
+        return (try? plan())?.visibleChanges.isEmpty == false
     }
 
     // MARK: Plans
@@ -326,11 +352,12 @@ struct HarnessConnector: Identifiable {
                 guard before != data else { continue }
                 if copy.isPlugin {
                     var entry = record.files[copy.path] ?? HarnessRecord.FileEntry()
-                    if let before, HarnessHash.of(before) != entry.afterHash {
+                    let isFormer = copy.formerHashes.contains(HarnessHash.of(before))
+                    if let before, !isFormer, HarnessHash.of(before) != entry.afterHash {
                         userEdited.append("\(Self.display(url)) is already there and is not Overhead's; left as it is.")
                         continue
                     }
-                    if entry.writes == 0 { entry.existed = before != nil }
+                    if entry.writes == 0 { entry.existed = before != nil && !isFormer }
                     entry.writes += 1
                     entry.afterHash = HarnessHash.of(data)
                     record.files[copy.path] = entry
@@ -385,7 +412,7 @@ struct HarnessConnector: Identifiable {
                         let kept = items.filter { written in
                             let item = written.homeAsVariable(environment.home.path)
                             if candidates[key]?.contains(item) == true { removed += 1; return false }
-                            if !markers.isDisjoint(with: item.allStrings) {
+                            if Self.calls(markers, item, home: environment.home.path) {
                                 userEdited.append("\(Self.display(url)): Overhead's \(key) entry was changed; left in place.")
                             }
                             return true
@@ -423,7 +450,7 @@ struct HarnessConnector: Identifiable {
                 let entry = record?.files[copy.path]
                 let source = environment.resource(copy.resource).flatMap { FileManager.default.contents(atPath: $0.path) }
                 let hash = HarnessHash.of(before)
-                guard hash == entry?.afterHash || (source != nil && hash == HarnessHash.of(source)) else {
+                guard hash == entry?.afterHash || copy.formerHashes.contains(hash) || (source != nil && hash == HarnessHash.of(source)) else {
                     userEdited.append("\(Self.display(url)) was changed after Connect; left in place.")
                     continue
                 }
@@ -524,7 +551,7 @@ struct HarnessConnector: Identifiable {
         return HarnessPlan(harness: id, name: name, action: action, changes: all, notes: notes, userEdited: userEdited, record: record)
     }
 
-    private func isPluginPath(_ url: URL) -> Bool {
+    func isPluginPath(_ url: URL) -> Bool {
         targets.contains { if case let .copy(copy) = $0 { copy.isPlugin && environment.url(copy.path) == url } else { false } }
     }
 
@@ -552,10 +579,21 @@ struct HarnessConnector: Identifiable {
             return existing == entry.value
         case .list:
             guard case let .array(items) = existing else { return false }
-            let commands = Set(entry.value.allStrings.filter { $0.contains(HarnessCatalog.bridgeMarker) })
-            // The home folder spelled out (an older installer) is the same hook as `$HOME`.
-            return items.contains { !commands.isDisjoint(with: $0.homeAsVariable(home).allStrings) }
+            // Also one the user changed: a second hook beside it would show every request twice.
+            let commands = commands(of: entry.value)
+            return items.contains { calls(commands, $0, home: home) }
         }
+    }
+
+    private static func commands(of value: HarnessJSONValue) -> [String] {
+        value.allStrings.filter { $0.contains(HarnessCatalog.bridgeMarker) }
+    }
+
+    /// One of the commands, alone or with something added after it. The home folder spelled out
+    /// (an older installer) is the same command as with `$HOME`.
+    private static func calls(_ commands: some Sequence<String>, _ value: HarnessJSONValue, home: String) -> Bool {
+        let written = value.homeAsVariable(home).allStrings
+        return commands.contains { command in written.contains { $0 == command || $0.hasPrefix(command + " ") } }
     }
 
     private static func display(_ url: URL) -> String {

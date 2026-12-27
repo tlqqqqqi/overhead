@@ -235,6 +235,87 @@ test("an agent_end that will continue sends nothing", async () => {
     assert.equal(fake.lines.length, 0);
 });
 
+/** A context whose background jobs the test sets. */
+function withJobs(jobs: { running: unknown[]; session?: string }) {
+    return { cwd: "/tmp/project", sessionManager: { getSessionId: () => jobs.session ?? "sess-1" }, getAsyncJobSnapshot: () => ({ running: jobs.running }) };
+}
+const events = () => fake.lines.map((line) => line.event as Record<string, any>);
+
+// omp keeps "Waiting for background job", or the user stops the wait: the model is done either way.
+test("an agent_end that only waits for background jobs becomes Stop with their count", async () => {
+    const pi = installed();
+    await pi.fire("agent_end", { messages: [], willContinue: true, awaitingAsyncWork: true }, withJobs({ running: [{ id: "bg_1", command: "secret" }] }));
+    await fake.waitFor(1);
+    assert.equal(events()[0].hook_event_name, "Stop");
+    assert.deepEqual(events()[0].background_tasks, [{ status: "running" }]);
+    await pi.fire("session_shutdown", {});
+});
+
+test("jobs that end after the turn are told once", async () => {
+    const pi = installed();
+    const jobs = { running: [{ id: "a" }, { id: "b" }] as unknown[] };
+    await pi.fire("agent_end", { messages: [] }, withJobs(jobs));
+    await fake.waitFor(1);
+    jobs.running = [];
+    await fake.waitFor(2, 4000);
+    assert.equal(events()[1].hook_event_name, "SubagentStop");
+    assert.deepEqual(events()[1].background_tasks, []);
+    await sleep(2500);
+    assert.equal(fake.lines.length, 2);
+});
+
+test("once the agent works again its jobs are not reported until the next end", async () => {
+    const pi = installed();
+    const jobs = { running: [{ id: "a" }] as unknown[] };
+    await pi.fire("agent_end", { messages: [], willContinue: true, awaitingAsyncWork: true }, withJobs(jobs));
+    await fake.waitFor(1);
+    await pi.fire("agent_start", {}, withJobs(jobs));
+    // A job's result woke it: no prompt tells, so this does.
+    await fake.waitFor(2);
+    assert.equal(events()[1].hook_event_name, "TurnStart");
+    jobs.running = [];
+    await sleep(2500);
+    assert.equal(fake.lines.length, 2);
+});
+
+test("a turn the user starts is told by its prompt alone", async () => {
+    const pi = installed();
+    const ctx = withJobs({ running: [{ id: "a" }] });
+    await pi.fire("agent_start", {}, ctx);
+    await pi.fire("agent_end", { messages: [] }, ctx);
+    await pi.fire("before_agent_start", { reason: "prompt", prompt: "Go" }, ctx);
+    await pi.fire("agent_start", {}, ctx);
+    await fake.waitFor(2);
+    await sleep(200);
+    assert.deepEqual(events().map((event) => event.hook_event_name).sort(), ["Stop", "UserPromptSubmit"]);
+});
+
+// /fork gives the same process a new session id and keeps the jobs.
+test("a prompt in a new session clears the old one's jobs", async () => {
+    const pi = installed();
+    const jobs = { running: [{ id: "a" }] as unknown[], session: "old" };
+    await pi.fire("agent_end", { messages: [] }, withJobs(jobs));
+    await fake.waitFor(1);
+    jobs.session = "new";
+    await pi.fire("before_agent_start", { reason: "prompt", prompt: "Go" }, withJobs(jobs));
+    await fake.waitFor(3);
+    const cleared = events().find((event) => event.hook_event_name === "SubagentStop");
+    assert.equal(cleared?.session_id, "old");
+    assert.deepEqual(cleared?.background_tasks, []);
+});
+
+test("jobs move to a new session that only waits", async () => {
+    const pi = installed();
+    const jobs = { running: [{ id: "a" }] as unknown[], session: "old" };
+    await pi.fire("agent_end", { messages: [] }, withJobs(jobs));
+    await fake.waitFor(1);
+    jobs.session = "new";
+    await fake.waitFor(3, 4000);
+    const counts = Object.fromEntries(events().slice(1).map((event) => [event.session_id, event.background_tasks.length]));
+    assert.deepEqual(counts, { old: 0, new: 1 });
+    await pi.fire("session_shutdown", {}, withJobs(jobs));
+});
+
 test("session_shutdown becomes SessionEnd and is on the socket when the handler returns", async () => {
     const pi = installed();
     await pi.fire("session_shutdown", {});

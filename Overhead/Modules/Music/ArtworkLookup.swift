@@ -170,7 +170,7 @@ protocol ArtworkResolving: AnyObject {
     func cover(artist: String, title: String, album: String?) async -> Data?
 }
 
-/// Memory, then disk, then the iTunes Search API. A key that found no confident match is not
+/// Memory, then disk, then the iTunes Search API. A song that found no confident match is not
 /// looked up again this session; a failed or slow request is not a miss. The whole lookup gives
 /// up after the timeout (5 s in the app).
 @MainActor
@@ -202,7 +202,9 @@ final class ArtworkResolver: ArtworkResolving {
     func cover(artist: String, title: String, album: String?) async -> Data? {
         let key = Self.key(artist: artist, title: title, album: album)
         if let data = memory[key] { return data }
-        guard !misses.contains(key) else { return nil }
+        // The album's cover may still be found through another of its songs.
+        let miss = "\(key)|\(title.lowercased())"
+        guard !misses.contains(miss) else { return nil }
         let cache = cache
         if let data = await Task.detached(operation: { cache.read(key) }).value {
             memory[key] = data
@@ -217,7 +219,7 @@ final class ArtworkResolver: ArtworkResolving {
             Task.detached { cache.write(data, for: key) }
             return data
         case .noMatch:
-            misses.insert(key)
+            misses.insert(miss)
             return nil
         case .failed:
             return nil

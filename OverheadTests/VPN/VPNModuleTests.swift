@@ -263,6 +263,23 @@ struct VPNModuleControlTests {
         #expect(rig.module.target == hiddify)
         #expect(rig.defaults.string(forKey: VPNModule.Keys.lastService) == hiddify.id)
     }
+
+    /// The connected service must not take the choice back on the next poll.
+    @Test func aChoiceMadeWhileAnotherServiceIsConnectedStays() async {
+        let rig = VPNModuleRig()
+        await rig.set(happ.id, VPNFixture.connected())
+        await rig.poll()
+        rig.module.choose(hiddify)
+        await rig.poll(times: 3)
+        #expect(rig.module.target == hiddify)
+        // A new connection is the last used one again.
+        await rig.set(happ.id, VPNFixture.off)
+        await rig.poll()
+        #expect(rig.module.target == hiddify)
+        await rig.set(happ.id, VPNFixture.connected())
+        await rig.poll()
+        #expect(rig.module.target == happ)
+    }
 }
 
 @MainActor

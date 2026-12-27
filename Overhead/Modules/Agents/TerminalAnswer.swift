@@ -42,10 +42,17 @@ enum TerminalAnswer {
         return false
     }
 
+    static let shells: Set<String> = ["zsh", "bash", "sh"]
+
+    /// A shell Claude Code started to run a command, whatever the command.
+    static func isCommandShell(_ processCommand: String) -> Bool {
+        isShell(processCommand) && processCommand.contains("eval ")
+    }
+
     private static func isShell(_ processCommand: String) -> Bool {
         let executable = processCommand.prefix { !$0.isWhitespace }
         let name = executable.split(separator: "/").last.map(String.init) ?? ""
-        return ["zsh", "bash", "sh"].contains(name)
+        return shells.contains(name)
     }
 }
 
